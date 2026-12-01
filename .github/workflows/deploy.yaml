@@ -61,7 +61,6 @@ jobs:
           host: ${{ secrets.REMOTE_HOST }}
           username: ${{ secrets.REMOTE_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script_stop: true
           script: |
             set -eu
 
@@ -77,10 +76,19 @@ jobs:
             corepack enable
 
             cd "${{ secrets.REMOTE_TARGET }}"
-            if [ ! -f apps/backend/.env ] && [ -z "${DATABASE_URL:-}" ]; then
-              echo "Missing DATABASE_URL: create apps/backend/.env on the VPS or export DATABASE_URL"
+            env_file="apps/backend/.env"
+            test -f "$env_file" || {
+              echo "Missing $env_file on the VPS"
               exit 1
-            fi
+            }
+            for key in DATABASE_URL DB_USER DB_PASSWORD DB_CONNECT_STRING; do
+              value="$(sed -n "s/^[[:space:]]*$key[[:space:]]*=[[:space:]]*//p" "$env_file" | tail -n 1 | tr -d '\r')"
+              if [ -z "$value" ] || [ "$value" = '""' ] || [ "$value" = "''" ]; then
+                echo "Missing required environment variable: $key in $env_file"
+                exit 1
+              fi
+            done
+            unset key value env_file
 
             CI=true pnpm install --filter hindiformat --prod --frozen-lockfile
             pnpm --filter hindiformat exec prisma generate --schema prisma/schema.prisma
