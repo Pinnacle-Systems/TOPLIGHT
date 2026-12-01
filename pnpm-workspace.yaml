@@ -1,5 +1,7 @@
 packages:
   - 'apps/*'
+minimumReleaseAgeExclude:
+  - minimatch@11.0.10
 allowBuilds:
   '@firebase/util': true
   '@parcel/watcher': false

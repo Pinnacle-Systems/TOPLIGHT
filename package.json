@@ -2,6 +2,7 @@
     "name": "toplight-workspace",
     "version": "1.0.0",
     "private": true,
+    "packageManager": "pnpm@12.25.1",
     "type": "module",
     "scripts": {
         "start:backend": "pnpm --filter hindiformat start",
@@ -12,24 +13,6 @@
         "test:e2e": "node e2e/runner.js all",
         "test:e2e:backend": "node e2e/runner.js backend",
         "test:e2e:mobile": "node e2e/runner.js mobile"
-    },
-    "pnpm": {
-        "onlyBuiltDependencies": [
-            "@firebase/util",
-            "@prisma/client",
-            "@parcel/watcher",
-            "@prisma/engines",
-            "oracledb",
-            "prisma",
-            "protobufjs"
-        ],
-        "ignoredBuiltDependencies": [
-            "edgedriver",
-            "geckodriver"
-        ],
-        "patchedDependencies": {
-            "react-native-screens@4.28.0": "patches/react-native-screens.patch"
-        }
     },
     "devDependencies": {
         "webdriverio": "^10.1.0"
