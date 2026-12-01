@@ -15,8 +15,6 @@ import {
     getFilterEmployees, 
     getGenderCount, 
     getInOut, 
-    getInsuranceData, 
-    getInsuranceData_Alert, 
     getLastMonthSalary, 
     getMonthESIPF, 
     getMoreDetails, 
@@ -66,15 +64,13 @@ import {
     getSalarydet1,
     getnewjoin,
     getStateWiseHeadCount
-} from '../services/misDashboard.service.js';
+} from '../services/misDashboardService.js';
 
 const router = Router();
 
 router.get('/', get);
 
 // Original Routes
-router.get('/getInsuranceData', getInsuranceData);
-router.get('/getInsuranceDataAlert', getInsuranceData_Alert);
 router.get('/getTotalStrength', getTotalStrength);
 router.get('/getYearWiseToTSalary', getYearWiseToTSalary);
 router.get("/getLastMonthSalary", getLastMonthSalary);
