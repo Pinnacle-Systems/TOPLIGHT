@@ -166,7 +166,7 @@ app.post('/getCommon', getCommonData)
 
 
 app.use('/users', user)
-const PORT = 8025;
+const PORT = process.env.PORT || 8025;
 
 const peers = {};
 

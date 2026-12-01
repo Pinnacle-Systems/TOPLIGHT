@@ -1,0 +1,99 @@
+name: TopLight Api Deployment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toplight-api-vps-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+
+    steps:
+      - name: Require main branch
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Deployments are permitted only from main."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Stage backend deployment files
+        run: |
+          set -euo pipefail
+          mkdir -p .deploy/apps/backend
+          cp package.json pnpm-lock.yaml pnpm-workspace.yaml .deploy/
+          cp -a patches .deploy/
+          rsync -a \
+            --exclude='.env' \
+            --exclude='node_modules/' \
+            --exclude='uploads/' \
+            --exclude='src/generated/prisma/' \
+            apps/backend/ .deploy/apps/backend/
+
+      # Do not use --delete here: the VPS owns .env, uploads, and other
+      # runtime data that must survive every deployment.
+      - name: Deploy backend and workspace manifests
+        uses: easingthemes/ssh-deploy@v5.1.0
+        with:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          ARGS: "-az --stats"
+          SOURCE: ".deploy/"
+          REMOTE_HOST: ${{ secrets.REMOTE_HOST }}
+          REMOTE_USER: ${{ secrets.REMOTE_USER }}
+          TARGET: ${{ secrets.REMOTE_TARGET }}/
+          SCRIPT_BEFORE: |
+            mkdir -p "${{ secrets.REMOTE_TARGET }}/apps/backend"
+
+      - name: Install backend, migrate MySQL, restart PM2
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.REMOTE_HOST }}
+          username: ${{ secrets.REMOTE_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script_stop: true
+          script: |
+            set -eu
+
+            export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+            if [ -s "$NVM_DIR/nvm.sh" ]; then
+              . "$NVM_DIR/nvm.sh"
+              nvm install 24
+              nvm use 24
+            fi
+            command -v node >/dev/null 2>&1 || { echo "Node.js is not installed"; exit 1; }
+            node -e 'if (Number(process.versions.node.split(".")[0]) !== 24) { console.error("Node.js 24 is required"); process.exit(1); }'
+            command -v corepack >/dev/null 2>&1 || { echo "Corepack is not installed"; exit 1; }
+            corepack enable
+
+            cd "${{ secrets.REMOTE_TARGET }}"
+            if [ ! -f apps/backend/.env ] && [ -z "${DATABASE_URL:-}" ]; then
+              echo "Missing DATABASE_URL: create apps/backend/.env on the VPS or export DATABASE_URL"
+              exit 1
+            fi
+
+            CI=true pnpm install --filter hindiformat --prod --frozen-lockfile
+            pnpm --filter hindiformat exec prisma generate --schema prisma/schema.prisma
+            pnpm --filter hindiformat exec prisma migrate deploy --schema prisma/schema.prisma
+
+            cd apps/backend
+            if ! command -v pm2 >/dev/null 2>&1; then
+              npm install --global pm2
+            fi
+            if pm2 describe toplight-api >/dev/null 2>&1; then
+              pm2 reload toplight-api --update-env
+            else
+              pm2 start index.js --name toplight-api
+            fi
+            pm2 save
+            pm2 describe toplight-api

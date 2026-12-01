@@ -5,8 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  react-native-gesture-handler: add403d88d7546ec35ef834cd5ebb904ffcd653ad08a058b2243292ad9d899f2
-  react-native-screens: 0d21bdce7279288c96fec12c217bf170ac21e561c033ff4894c23f0001295640
+  react-native-screens@4.28.0:
+    hash: 0d21bdce7279288c96fec12c217bf170ac21e561c033ff4894c23f0001295640
+    path: patches/react-native-screens.patch
 
 importers:
 
@@ -166,7 +167,7 @@ importers:
         version: 5.3.1
       react-native-gesture-handler:
         specifier: ^2.25.0
-        version: 2.33.0(patch_hash=add403d88d7546ec35ef834cd5ebb904ffcd653ad08a058b2243292ad9d899f2)(react-native@0.79.1(@babel/core@7.29.7)(@react-native-community/cli@18.0.0(typescript@5.0.4))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
+        version: 2.33.0(react-native@0.79.1(@babel/core@7.29.7)(@react-native-community/cli@18.0.0(typescript@5.0.4))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       react-native-html-to-pdf:
         specifier: ^1.3.0
         version: 1.3.0(react-native@0.79.1(@babel/core@7.29.7)(@react-native-community/cli@18.0.0(typescript@5.0.4))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
@@ -8369,7 +8370,9 @@ snapshots:
       metro-runtime: 0.82.5
     transitivePeerDependencies:
       - '@babel/core'
+      - bufferutil
       - supports-color
+      - utf-8-validate
 
   '@react-native/normalize-colors@0.79.1': {}
 
@@ -12297,7 +12300,7 @@ snapshots:
 
   react-native-geolocation-service@5.3.1: {}
 
-  react-native-gesture-handler@2.33.0(patch_hash=add403d88d7546ec35ef834cd5ebb904ffcd653ad08a058b2243292ad9d899f2)(react-native@0.79.1(@babel/core@7.29.7)(@react-native-community/cli@18.0.0(typescript@5.0.4))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0):
+  react-native-gesture-handler@2.33.0(react-native@0.79.1(@babel/core@7.29.7)(@react-native-community/cli@18.0.0(typescript@5.0.4))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0):
     dependencies:
       '@egjs/hammerjs': 2.0.17
       '@types/react-test-renderer': 19.3.0
