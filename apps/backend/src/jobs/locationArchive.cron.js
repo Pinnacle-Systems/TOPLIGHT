@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import nodeCron from 'node-cron';
 import { gzipSync } from 'fflate';
-import { PrismaClient } from '../generated/prisma/client.js';
+import { PrismaClient } from '../generated/prisma/index.js';
 import FileHandlerAndWrite from '../utils/fileHandler.js';
 import formatDateToOracle from '../utils/oracleDateFormat.js';
 

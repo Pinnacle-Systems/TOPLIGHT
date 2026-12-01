@@ -1,4 +1,4 @@
-﻿import { PrismaClient } from '../src/generated/prisma/client.js';
+﻿import { PrismaClient } from '../src/generated/prisma/index.js';
 import bcrypt from "bcryptjs";
 
 const prisma_Connector = new PrismaClient();

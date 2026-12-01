@@ -94,8 +94,8 @@ jobs:
 
             cd apps/backend
             pnpm exec prisma generate --schema prisma/schema.prisma
-            test -f src/generated/prisma/client.js || {
-              echo "Generated Prisma client is missing: apps/backend/src/generated/prisma/client.js"
+            test -f src/generated/prisma/index.js || {
+              echo "Generated Prisma client is missing: apps/backend/src/generated/prisma/index.js"
               exit 1
             }
             pnpm exec prisma migrate deploy --schema prisma/schema.prisma
