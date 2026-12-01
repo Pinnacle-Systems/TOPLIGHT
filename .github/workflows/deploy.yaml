@@ -91,10 +91,15 @@ jobs:
             unset key value env_file
 
             CI=true pnpm install --filter hindiformat --prod --frozen-lockfile
-            pnpm --filter hindiformat exec prisma generate --schema prisma/schema.prisma
-            pnpm --filter hindiformat exec prisma migrate deploy --schema prisma/schema.prisma
 
             cd apps/backend
+            pnpm exec prisma generate --schema prisma/schema.prisma
+            test -f src/generated/prisma/client.js || {
+              echo "Generated Prisma client is missing: apps/backend/src/generated/prisma/client.js"
+              exit 1
+            }
+            pnpm exec prisma migrate deploy --schema prisma/schema.prisma
+
             if ! command -v pm2 >/dev/null 2>&1; then
               npm install --global pm2
             fi
