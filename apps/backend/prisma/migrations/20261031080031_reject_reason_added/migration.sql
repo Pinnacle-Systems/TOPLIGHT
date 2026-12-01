@@ -1,2 +1,2 @@
 -- AlterTable
-ALTER TABLE `permissionentry` ADD COLUMN `rejectReason` VARCHAR(191) NULL;
+ALTER TABLE `PermissionEntry` ADD COLUMN `rejectReason` VARCHAR(191) NULL;

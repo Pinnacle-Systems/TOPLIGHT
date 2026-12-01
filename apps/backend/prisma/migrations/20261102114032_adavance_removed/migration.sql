@@ -5,16 +5,16 @@
 
 */
 -- DropForeignKey
-ALTER TABLE `advancerequest` DROP FOREIGN KEY `AdvanceRequest_category_fkey`;
+ALTER TABLE `AdvanceRequest` DROP FOREIGN KEY `AdvanceRequest_category_fkey`;
 
 -- DropForeignKey
-ALTER TABLE `advancerequest` DROP FOREIGN KEY `AdvanceRequest_createdBy_fkey`;
+ALTER TABLE `AdvanceRequest` DROP FOREIGN KEY `AdvanceRequest_createdBy_fkey`;
 
 -- DropForeignKey
-ALTER TABLE `advancerequest` DROP FOREIGN KEY `AdvanceRequest_modifiedBy_fkey`;
+ALTER TABLE `AdvanceRequest` DROP FOREIGN KEY `AdvanceRequest_modifiedBy_fkey`;
 
 -- DropForeignKey
-ALTER TABLE `advancerequest` DROP FOREIGN KEY `AdvanceRequest_userId_fkey`;
+ALTER TABLE `AdvanceRequest` DROP FOREIGN KEY `AdvanceRequest_userId_fkey`;
 
 -- DropTable
-DROP TABLE `advancerequest`;
+DROP TABLE `AdvanceRequest`;

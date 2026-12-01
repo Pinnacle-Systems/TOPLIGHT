@@ -7,22 +7,22 @@
 
 */
 -- DropForeignKey
-ALTER TABLE `_notifyapprovalgrouptouser` DROP FOREIGN KEY `_NotifyApprovalGroupToUser_A_fkey`;
+ALTER TABLE `_NotifyApprovalGroupToUser` DROP FOREIGN KEY `_NotifyApprovalGroupToUser_A_fkey`;
 
 -- DropForeignKey
-ALTER TABLE `_notifyapprovalgrouptouser` DROP FOREIGN KEY `_NotifyApprovalGroupToUser_B_fkey`;
+ALTER TABLE `_NotifyApprovalGroupToUser` DROP FOREIGN KEY `_NotifyApprovalGroupToUser_B_fkey`;
 
 -- DropForeignKey
-ALTER TABLE `notification` DROP FOREIGN KEY `Notification_receiverId_fkey`;
+ALTER TABLE `Notification` DROP FOREIGN KEY `Notification_receiverId_fkey`;
 
 -- DropForeignKey
-ALTER TABLE `notification` DROP FOREIGN KEY `Notification_senderId_fkey`;
+ALTER TABLE `Notification` DROP FOREIGN KEY `Notification_senderId_fkey`;
 
 -- DropTable
-DROP TABLE `_notifyapprovalgrouptouser`;
+DROP TABLE `_NotifyApprovalGroupToUser`;
 
 -- DropTable
-DROP TABLE `notification`;
+DROP TABLE `Notification`;
 
 -- DropTable
-DROP TABLE `notifyapprovalgroup`;
+DROP TABLE `NotifyApprovalGroup`;
