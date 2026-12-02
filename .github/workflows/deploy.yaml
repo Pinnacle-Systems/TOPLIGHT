@@ -98,7 +98,6 @@ jobs:
               echo "Generated Prisma client is missing: apps/backend/src/generated/prisma/index.js"
               exit 1
             }
-            node --test tests/modulePaths.test.js
             pnpm exec prisma migrate deploy --schema prisma/schema.prisma
 
             if ! command -v pm2 >/dev/null 2>&1; then

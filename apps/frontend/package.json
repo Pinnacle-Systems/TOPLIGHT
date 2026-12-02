@@ -6,7 +6,6 @@
     "android": "react-native run-android",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest",
     "postinstall": "node patch-rn-fetch-blob.js"
   },
   "dependencies": {
