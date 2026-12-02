@@ -1,7 +1,7 @@
 import { getConnection } from "../constants/dbConnection.js";
 import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
-import { prisma_Connector } from "../config/prisma.config.js";
+import { prisma_Connector } from "../config/prismaConfig.js";
 import { logServiceError } from "../utils/logger.js";
 
 async function resolvePunchTarget(req, res) {

@@ -3,7 +3,7 @@ import { logServiceError } from "../utils/logger.js";
 import bcrypt from "bcryptjs"
 import { getConnection } from "../constants/dbConnection.js";
 import OracleDB from "oracledb";
-import { prisma_Connector } from "../config/prisma.config.js";
+import { prisma_Connector } from "../config/prismaConfig.js";
 import { readFile } from 'fs/promises';
 import { google } from 'googleapis';
 import fs from "fs"

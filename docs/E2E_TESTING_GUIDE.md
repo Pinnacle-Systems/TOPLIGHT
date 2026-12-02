@@ -73,13 +73,13 @@ c:/MOB/TOPLIGHT/
 │   │       ├── helpers/
 │   │       │   └── testServer.js          # Ephemeral Express test server & HTTP client helper
 │   │       └── e2e/                       # Backend API Test Suites
-│   │           ├── health.e2e.test.js     # Health check, DNS, and database diagnostic E2E
-│   │           ├── auth.e2e.test.js       # Login validation, roles on page, designations
-│   │           ├── onduty.e2e.test.js     # DocID generator, reasons, approvals, active trip
-│   │           ├── attendance.e2e.test.js # Punch In/Out, validation, and status endpoint
-│   │           ├── leave_permission.e2e.test.js # Leave DocID, FinYear, codes & notifications
-│   │           ├── mis_and_reports.e2e.test.js # MIS metrics, headcount, gender count, masters
-│   │           └── network_resilience.e2e.test.js # Abort timeouts, DNS latency & retry recovery
+│   │           ├── healthE2e.test.js     # Health check, DNS, and database diagnostic E2E
+│   │           ├── authE2e.test.js       # Login validation, roles on page, designations
+│   │           ├── onDutyE2e.test.js     # DocID generator, reasons, approvals, active trip
+│   │           ├── attendanceE2e.test.js # Punch In/Out, validation, and status endpoint
+│   │           ├── leavePermissionE2e.test.js # Leave DocID, FinYear, codes & notifications
+│   │           ├── misAndReportsE2e.test.js # MIS metrics, headcount, gender count, masters
+│   │           └── networkResilienceE2e.test.js # Abort timeouts, DNS latency & retry recovery
 │   │
 │   └── frontend/
 │       ├── android/                       # Native Android Project (com.frontend.MainActivity)
@@ -182,7 +182,7 @@ TopLight incorporates built-in defensive layers for handling slow connections an
    * Users can navigate to the Settings screen and tap "DNS Cache Clear" to flush stale IP resolutions.
 
 ### 7.2 Automated E2E Tests for Network Resilience:
-* **Backend E2E**: [`apps/backend/tests/e2e/network_resilience.e2e.test.js`](file:///c:/MOB/TOPLIGHT/apps/backend/tests/e2e/network_resilience.e2e.test.js) tests client-side abort timeouts (`AbortController`), DNS health check thresholds, and consecutive retry recovery.
+* **Backend E2E**: `apps/backend/tests/e2e/networkResilienceE2e.test.js` tests client-side abort timeouts (`AbortController`), DNS health check thresholds, and consecutive retry recovery.
 * **Mobile Appium Spec**: [`e2e/mobile/specs/09_network_resilience.spec.js`](file:///c:/MOB/TOPLIGHT/e2e/mobile/specs/09_network_resilience.spec.js) tests the "Connection Error" card, "Retry Connection" button, and DNS cache reset trigger.
 
 ### 7.3 Simulating Slow Network / Offline on Android Emulator:
@@ -235,7 +235,7 @@ adb shell svc wifi enable
 
 ### Q: How do I run only a single backend test file?
 ```bash
-node --test apps/backend/tests/e2e/auth.e2e.test.js
+node --test apps/backend/tests/e2e/authE2e.test.js
 ```
 
 ### Q: How do I run only a single mobile spec?

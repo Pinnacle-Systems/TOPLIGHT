@@ -1,6 +1,6 @@
 import dns from 'node:dns';
-import { getConnection } from '../config/oracle.config.js';
-import { prisma_Connector } from '../config/prisma.config.js';
+import { getConnection } from '../config/oracleConfig.js';
+import { prisma_Connector } from '../config/prismaConfig.js';
 import { logServiceError } from '../utils/logger.js';
 
 /**

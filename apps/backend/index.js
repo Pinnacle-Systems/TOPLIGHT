@@ -1,10 +1,10 @@
 import 'dotenv/config';
 import http from 'http';
-import { initializeDns } from './src/config/dns.config.js';
-import { prisma_Connector } from './src/config/prisma.config.js';
+import { initializeDns } from './src/config/dnsConfig.js';
+import { prisma_Connector } from './src/config/prismaConfig.js';
 import { createApp } from './src/app.js';
 import { initializeSocket } from './src/sockets/socketHandler.js';
-import { scheduleLocationArchiveCron } from './src/jobs/locationArchive.cron.js';
+import { scheduleLocationArchiveCron } from './src/jobs/locationArchiveCron.js';
 import { logServiceError } from './src/utils/logger.js';
 
 // ── 0. Process-Level Global Error Catch ──────────────────────────────────────

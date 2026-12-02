@@ -15,7 +15,7 @@ import {
   getLoss01,
 } from "../queries/misDashboard.js";
 import moment from "moment";
-import { prisma_Connector } from "../config/prisma.config.js";
+import { prisma_Connector } from "../config/prismaConfig.js";
 
 import { mapUser } from "../utils/responseMapper.js";
 

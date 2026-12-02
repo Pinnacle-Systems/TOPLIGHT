@@ -1,4 +1,4 @@
-import { prisma_Connector } from "../config/prisma.config.js";
+import { prisma_Connector } from "../config/prismaConfig.js";
 import { getConnection } from "../constants/dbConnection.js";
 import { convert12to24 } from "../utils/timeConverter24h.js";
 import formatDateToOracle from "../utils/oracleDateFormat.js";

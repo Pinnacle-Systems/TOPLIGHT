@@ -7,7 +7,7 @@ import FileHandlerAndWrite from '../utils/fileHandler.js';
 import formatDateToOracle from '../utils/oracleDateFormat.js';
 
 /**
- * locationArchive.cron.js
+ * locationArchiveCron.js
  *
  * Nightly cron job running at 23:50.
  * Exports daily employee GPS tracking records into a compressed GZIP archive (.text.gz)

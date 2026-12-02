@@ -1,5 +1,5 @@
 import moment from "moment";
-import { prisma_Connector } from "../config/prisma.config.js";
+import { prisma_Connector } from "../config/prismaConfig.js";
 import { getConnection, fetchActiveFinYearFromDB } from "../constants/dbConnection.js";
 import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { generateNumericId } from "../utils/idGenerator.js";

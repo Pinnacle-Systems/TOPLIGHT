@@ -1,4 +1,4 @@
-﻿import { prisma_Connector } from "../config/prisma.config.js";
+﻿import { prisma_Connector } from "../config/prismaConfig.js";
 import { mapPermission, mapLeave, mapOnduty } from "../utils/responseMapper.js";
 import { logServiceError } from "../utils/logger.js";
 import { getConnection } from "../constants/dbConnection.js";
