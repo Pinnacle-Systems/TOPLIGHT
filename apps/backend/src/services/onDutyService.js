@@ -1219,7 +1219,7 @@ export async function get_history_location(req, res) {
     const tripDatesRows = await prisma_Connector.onduty.findMany({
       where: {
         compCode: access.COMPCODE,
-        userId: { in: allowedIds },
+        idCard: { in: allowedIds },
       },
       select: { docDate: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
@@ -1265,7 +1265,7 @@ export async function get_history_location(req, res) {
     const ondutyTrips = await prisma_Connector.onduty.findMany({
       where: {
         compCode: access.COMPCODE,
-        userId: { in: allowedIds },
+        idCard: { in: allowedIds },
         OR: [
           { docDate: { gte: startOfDay, lte: endOfDay } },
           { createdAt: { gte: startOfDay, lte: endOfDay } },
@@ -1289,7 +1289,7 @@ export async function get_history_location(req, res) {
           groupedData[docId].push({
             id: `onduty-in-${docId}`,
             docId,
-            userId: trip.userId,
+            userId: trip.idCard,
             compCode: trip.compCode,
             latitude: Number(trip.inLatitude),
             longitude: Number(trip.inLongtiude),
@@ -1307,7 +1307,7 @@ export async function get_history_location(req, res) {
           groupedData[docId].push({
             id: `onduty-out-${docId}`,
             docId,
-            userId: trip.userId,
+            userId: trip.idCard,
             compCode: trip.compCode,
             latitude: Number(trip.outLatitude),
             longitude: Number(trip.outLongtiude),

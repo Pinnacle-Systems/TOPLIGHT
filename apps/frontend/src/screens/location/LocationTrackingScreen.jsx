@@ -29,7 +29,10 @@ const isValidPoint = point =>
     Math.abs(Number(point.latitude)) <= 90 &&
     Math.abs(Number(point.longitude)) <= 180;
 
-function createMapHtml(points, mode) {
+const pointTimestamp = point => point?.timestamp || point?.timeStamp || point?.createdAt;
+const pointLocation = point => point?.address || point?.locationName || point?.location || null;
+
+function createMapHtml(points) {
     const safePoints = points.filter(isValidPoint).map(point => ({
         latitude: Number(point.latitude),
         longitude: Number(point.longitude),
@@ -52,13 +55,11 @@ function createMapHtml(points, mode) {
     .pin { width: 18px; height: 18px; border: 3px solid white; border-radius: 50%;
       box-shadow: 0 2px 8px rgba(15, 23, 42, .35); }
     .pin-live { background: #2563eb; }
-    .pin-start { background: #15803d; }
-    .pin-end { background: #b91c1c; }
     .leaflet-popup-content-wrapper { border-radius: 10px; }
   </style>
 </head>
 <body>
-  <div id="map" role="application" aria-label="${mode === 'live' ? 'Live employee location' : 'Employee route history'}"></div>
+  <div id="map" role="application" aria-label="Live employee location"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     (function () {
@@ -69,60 +70,26 @@ function createMapHtml(points, mode) {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
       }).addTo(map);
-      const coords = points.map(point => [point.latitude, point.longitude]);
-      const line = L.polyline(coords, {
-        color: '#2563eb',
-        weight: 5,
-        opacity: 0.85,
-        lineCap: 'round',
-        lineJoin: 'round'
-      }).addTo(map);
-      const marker = (point, kind, label) => {
+      const point = points[0];
+      const marker = (locationPoint, label) => {
         const icon = L.divIcon({
           className: '',
-          html: '<div class="pin pin-' + kind + '"></div>',
+          html: '<div class="pin pin-live"></div>',
           iconSize: [24, 24],
           iconAnchor: [12, 12]
         });
-        const locationMarker = L.marker([point.latitude, point.longitude], { icon }).addTo(map);
-        const time = point.timestamp ? new Date(point.timestamp).toLocaleString() : 'Time unavailable';
-        const loc = point.location ? '<br><span style="font-size:11px;color:#475569">' + point.location + '</span>' : '';
+        const locationMarker = L.marker([locationPoint.latitude, locationPoint.longitude], { icon }).addTo(map);
+        const time = locationPoint.timestamp ? new Date(locationPoint.timestamp).toLocaleString() : 'Time unavailable';
+        const loc = locationPoint.location ? '<br><span style="font-size:11px;color:#475569">' + locationPoint.location + '</span>' : '';
         locationMarker.bindPopup('<strong>' + label + '</strong><br>' + time + loc);
       };
-      const isSingle = points.length === 1 || coords.every(c => Math.abs(c[0] - coords[0][0]) < 0.0001 && Math.abs(c[1] - coords[0][1]) < 0.0001);
-      if (isSingle) {
-        marker(points[0], 'live', points[0].label || '${mode === 'live' ? 'Latest recorded location' : 'Location'}');
-        map.setView(coords[0], 16);
-      } else {
-        marker(points[0], 'start', points[0].label || 'Start');
-        marker(points[points.length - 1], 'end', points[points.length - 1].label || '${mode === 'live' ? 'Latest location' : 'End'}');
-        map.fitBounds(line.getBounds(), { padding: [32, 32], maxZoom: 16 });
-      }
+      marker(point, point.label || 'Latest recorded location');
+      map.setView([point.latitude, point.longitude], 16);
       setTimeout(() => map.invalidateSize(), 200);
     })();
   </script>
 </body>
 </html>`;
-}
-
-function distanceKm(points) {
-    if (points.length < 2) return 0;
-    const radians = value => (value * Math.PI) / 180;
-    let distance = 0;
-
-    for (let index = 1; index < points.length; index += 1) {
-        const previous = points[index - 1];
-        const current = points[index];
-        const latitudeDelta = radians(current.latitude - previous.latitude);
-        const longitudeDelta = radians(current.longitude - previous.longitude);
-        const a = Math.sin(latitudeDelta / 2) ** 2 +
-            Math.cos(radians(previous.latitude)) *
-            Math.cos(radians(current.latitude)) *
-            Math.sin(longitudeDelta / 2) ** 2;
-        distance += 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-    return distance;
 }
 
 export default function LocationTrackingScreen() {
@@ -133,7 +100,6 @@ export default function LocationTrackingScreen() {
     const [selectedUserId, setSelectedUserId] = useState(selfId);
     const [mode, setMode] = useState('live');
     const [date, setDate] = useState(new Date());
-    const [selectedDocId, setSelectedDocId] = useState(null);
 
     // Filter controls
     const [showFilters, setShowFilters] = useState(false);
@@ -143,8 +109,7 @@ export default function LocationTrackingScreen() {
 
     const { data: staffResponse, isLoading: staffLoading, isError: staffError, refetch } =
         useGet_tracking_usersQuery();
-    const staff = staffResponse?.data || [];
-    const liveStaff = useMemo(() => staff.filter(person => Boolean(person.isLive)), [staff]);
+    const staff = useMemo(() => staffResponse?.data || [], [staffResponse?.data]);
 
     const handleModeChange = (newMode) => {
         setMode(newMode);
@@ -304,7 +269,10 @@ export default function LocationTrackingScreen() {
         { skip: mode !== 'history' || !selectedUserId },
     );
 
-    const availableDates = historyResponse?.availableDates || [];
+    const availableDates = useMemo(
+        () => historyResponse?.availableDates || [],
+        [historyResponse?.availableDates],
+    );
 
     const trips = useMemo(() => {
         const grouped = historyResponse?.data?.[0] || {};
@@ -312,6 +280,23 @@ export default function LocationTrackingScreen() {
             .map(([docId, points]) => [docId, Array.isArray(points) ? points.filter(isValidPoint) : []])
             .filter(([, points]) => points.length > 0);
     }, [historyResponse]);
+
+    const historyCards = useMemo(() => trips.map(([docId, points], index) => {
+        const sortedPoints = [...points].sort(
+            (left, right) => new Date(pointTimestamp(left) || 0).getTime() - new Date(pointTimestamp(right) || 0).getTime(),
+        );
+        const firstPoint = sortedPoints[0];
+        const lastPoint = sortedPoints[sortedPoints.length - 1];
+        return {
+            docId,
+            index,
+            points: sortedPoints,
+            firstPoint,
+            lastPoint,
+            startLocation: pointLocation(firstPoint),
+            endLocation: pointLocation(lastPoint),
+        };
+    }), [trips]);
 
     const handleRefresh = useCallback(() => {
         try {
@@ -349,24 +334,18 @@ export default function LocationTrackingScreen() {
     }, [displayedStaff, selectedUserId]);
 
     useEffect(() => {
-        setSelectedDocId(trips[0]?.[0] || null);
-    }, [selectedUserId, historyDate, trips]);
-
-    useEffect(() => {
         if (mode === 'history' && trips.length === 0 && availableDates.length > 0) {
             const currentFormatted = moment(date).format('YYYY-MM-DD');
             if (!availableDates.includes(currentFormatted)) {
                 setDate(moment(availableDates[0], 'YYYY-MM-DD').toDate());
             }
         }
-    }, [selectedUserId, availableDates, mode, trips.length]);
+    }, [selectedUserId, availableDates, mode, trips.length, date]);
 
-    const historyPoints = trips.find(([docId]) => docId === selectedDocId)?.[1] || [];
-    const mapPoints = mode === 'live' ? (livePoint ? [livePoint] : []) : historyPoints;
-    const isFetching = mode === 'live' ? liveFetching : historyFetching;
-    const isLoading = mode === 'live' ? liveLoading : historyLoading;
-    const hasError = mode === 'live' ? liveError : historyError;
-    const routeDistance = distanceKm(historyPoints).toFixed(2);
+    const mapPoints = livePoint ? [livePoint] : [];
+    const isFetching = liveFetching;
+    const isLoading = liveLoading;
+    const hasError = liveError;
     const lastUpdate = livePoint?.createdAt || livePoint?.timestamp;
     const liveAgeMinutes = lastUpdate ? moment().diff(moment(lastUpdate), 'minutes') : null;
 
@@ -390,7 +369,7 @@ export default function LocationTrackingScreen() {
                     </View>
                     <View style={styles.titleCopy}>
                         <Text style={styles.title}>Location tracking</Text>
-                        <Text style={styles.subtitle}>Live activity and on-duty route history</Text>
+                        <Text style={styles.subtitle}>Live activity and on-duty history</Text>
                     </View>
                     <View style={styles.headerButtons}>
                         <TouchableOpacity
@@ -624,7 +603,7 @@ export default function LocationTrackingScreen() {
                                 size={22}
                                 color={theme.colors.textMuted}
                             />
-                            <View style={{ flex: 1 }}>
+                            <View style={styles.flexOne}>
                                 <Text style={styles.emptyStaff}>
                                     {hasActiveFilters
                                         ? 'No employees match your filter criteria.'
@@ -645,38 +624,6 @@ export default function LocationTrackingScreen() {
                 {mode === 'history' && (
                     <View style={styles.historyControls}>
                         <DateInput date={date} setDate={setDate} />
-                        {trips.length > 1 && (
-                            <View style={styles.tripSectionWrap}>
-                                <Text style={styles.availableDatesTitle}>Select trip session:</Text>
-                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tripList}>
-                                    {trips.map(([docId, points], index) => {
-                                        const firstPoint = points[0];
-                                        const pointTime = firstPoint?.timestamp || firstPoint?.timeStamp || firstPoint?.createdAt;
-                                        const timeStr = pointTime ? moment(pointTime).format('hh:mm A') : '';
-                                        const shortDoc = docId && docId.includes('/') ? docId.split('/').pop() : docId;
-                                        const isSelected = selectedDocId === docId;
-                                        return (
-                                            <TouchableOpacity
-                                                key={docId || `trip-${index}`}
-                                                onPress={() => setSelectedDocId(docId)}
-                                                style={[styles.tripChip, isSelected && styles.tripChipSelected]}
-                                                accessibilityRole="button"
-                                                accessibilityState={{ selected: isSelected }}
-                                            >
-                                                <MaterialCommunityIcons
-                                                    name="map-marker-distance"
-                                                    size={14}
-                                                    color={isSelected ? theme.colors.brand : theme.colors.textSecondary}
-                                                />
-                                                <Text style={[styles.tripText, isSelected && styles.tripTextSelected]}>
-                                                    Trip {index + 1}{timeStr ? ` (${timeStr})` : (shortDoc ? ` (#${shortDoc})` : '')}
-                                                </Text>
-                                            </TouchableOpacity>
-                                        );
-                                    })}
-                                </ScrollView>
-                            </View>
-                        )}
                         {availableDates.length > 0 && (
                             <View style={styles.availableDatesWrap}>
                                 <Text style={styles.availableDatesTitle}>Available trip dates:</Text>
@@ -706,21 +653,18 @@ export default function LocationTrackingScreen() {
                     </View>
                 )}
 
-                <View style={styles.mapCard}>
+                {mode === 'live' && (
+                    <View style={styles.mapCard}>
                     <View style={styles.mapHeading}>
-                        <View style={{ flex: 1 }}>
-                            <Text style={styles.mapTitle}>
-                                {mode === 'live'
-                                    ? 'Live employee location'
-                                    : 'On-duty route'}
-                            </Text>
+                        <View style={styles.flexOne}>
+                            <Text style={styles.mapTitle}>Live employee location</Text>
                             <Text style={styles.mapSubtitle} numberOfLines={1}>
-                                {mode === 'live' && !displayedStaff.length
+                                {!displayedStaff.length
                                     ? (hasActiveFilters ? 'No matching live duty records' : 'No active live duty records')
                                     : (selectedStaff?.empName || selectedStaff?.empname || selectedStaff?.userName || selectedUserId || 'Select an employee')}
                             </Text>
                         </View>
-                        {mode === 'live' && livePoint && (
+                        {livePoint && (
                             <View style={styles.livePill}>
                                 <View style={styles.statusDotActive} />
                                 <Text style={styles.livePillText}>{socketPoint ? 'LIVE • REALTIME' : 'LIVE'}</Text>
@@ -733,7 +677,7 @@ export default function LocationTrackingScreen() {
                             <View style={styles.mapPlaceholder}>
                                 <ActivityIndicator size="large" color={theme.colors.brand} />
                                 <Text style={styles.placeholderText}>
-                                    {mode === 'live' ? 'Finding the latest location…' : 'Loading route history…'}
+                                    Finding the latest location…
                                 </Text>
                             </View>
                         ) : hasError ? (
@@ -751,21 +695,21 @@ export default function LocationTrackingScreen() {
                         ) : mapPoints.length ? (
                             <>
                                 <WebView
-                                    key={`${mode}-${selectedUserId}-${selectedDocId || historyDate}-${mapPoints.length}-${livePoint?.timestamp || ''}`}
+                                    key={`live-${selectedUserId}-${mapPoints.length}-${livePoint?.timestamp || ''}`}
                                     originWhitelist={['*']}
-                                    source={{ html: createMapHtml(mapPoints, mode) }}
+                                    source={{ html: createMapHtml(mapPoints) }}
                                     style={styles.map}
                                     javaScriptEnabled
                                     domStorageEnabled
                                     setSupportMultipleWindows={false}
-                                    accessibilityLabel={mode === 'live' ? 'Live location map' : 'Route history map'}
+                                    accessibilityLabel="Live location map"
                                 />
                                 <TouchableOpacity onPress={openMapApp} style={styles.openMapButton}>
                                     <MaterialCommunityIcons name="open-in-new" size={16} color={theme.colors.brand} />
                                     <Text style={styles.openMapText}>Open map</Text>
                                 </TouchableOpacity>
                             </>
-                        ) : mode === 'live' && !displayedStaff.length ? (
+                        ) : !displayedStaff.length ? (
                             <View style={styles.mapPlaceholder}>
                                 <MaterialCommunityIcons
                                     name={hasActiveFilters ? "filter-off-outline" : "map-marker-off-outline"}
@@ -778,7 +722,7 @@ export default function LocationTrackingScreen() {
                                 <Text style={styles.placeholderText}>
                                     {hasActiveFilters
                                         ? 'No employees match your filter criteria. Adjust or clear filters to view more.'
-                                        : 'Only employees currently on live on-duty are displayed on the live map. Switch to History to view past routes and trips.'}
+                                        : 'Only employees currently on live on-duty are displayed on the live map. Switch to History to view past on-duty records.'}
                                 </Text>
                                 {hasActiveFilters ? (
                                     <TouchableOpacity
@@ -794,26 +738,22 @@ export default function LocationTrackingScreen() {
                                         style={styles.switchHistoryButton}
                                     >
                                         <MaterialCommunityIcons name="history" size={18} color={theme.colors.brandContrast} />
-                                        <Text style={styles.switchHistoryButtonText}>View Route History</Text>
+                                        <Text style={styles.switchHistoryButtonText}>View History</Text>
                                     </TouchableOpacity>
                                 )}
                             </View>
                         ) : (
                             <View style={styles.mapPlaceholder}>
                                 <MaterialCommunityIcons
-                                    name={mode === 'live' ? 'map-marker-off-outline' : 'map-outline'}
+                                    name="map-marker-off-outline"
                                     size={42}
                                     color={theme.colors.textMuted}
                                 />
                                 <Text style={styles.placeholderTitle}>
-                                    {mode === 'live'
-                                        ? 'Waiting for GPS location…'
-                                        : 'No route history for this date'}
+                                    Waiting for GPS location…
                                 </Text>
                                 <Text style={styles.placeholderText}>
-                                    {mode === 'live'
-                                        ? 'Live tracking is active. Waiting for initial coordinates from device.'
-                                        : 'Choose another date or employee above to view recorded routes.'}
+                                    Live tracking is active. Waiting for initial coordinates from device.
                                 </Text>
                             </View>
                         )}
@@ -824,7 +764,7 @@ export default function LocationTrackingScreen() {
                         )}
                     </View>
 
-                    {mode === 'live' && livePoint && (
+                    {livePoint && (
                         <View style={styles.statsContainer}>
                             <View style={styles.statsRow}>
                                 <View style={styles.statCell}>
@@ -847,23 +787,128 @@ export default function LocationTrackingScreen() {
                             )}
                         </View>
                     )}
-                    {mode === 'history' && historyPoints.length > 0 && (
-                        <View style={styles.statsRow}>
-                            <View style={styles.statCell}>
-                                <MaterialCommunityIcons name="map-marker-path" size={17} color={theme.colors.textMuted} />
-                                <Text style={styles.statText}>
-                                    {selectedDocId ? `${selectedDocId} • ` : ''}{historyPoints.length} location points
+                    </View>
+                )}
+
+                {mode === 'history' && (
+                    <View style={styles.historySection}>
+                        <View style={styles.historyHeader}>
+                            <View style={styles.historyHeaderCopy}>
+                                <Text style={styles.historyDateLabel}>
+                                    {moment(date).isSame(moment(), 'day')
+                                        ? `Today, ${moment(date).format('DD MMM YYYY')}`
+                                        : moment(date).format('dddd, DD MMM YYYY')}
+                                </Text>
+                                <Text style={styles.historyEmployee} numberOfLines={1}>
+                                    {selectedStaff?.empName || selectedStaff?.empname || selectedStaff?.userName || selectedUserId || 'Select an employee'}
                                 </Text>
                             </View>
-                            <Text style={styles.distance}>{routeDistance} km</Text>
+                            <View style={styles.historyCountBadge}>
+                                <Text style={styles.historyCountText}>{historyCards.length}</Text>
+                                <Text style={styles.historyCountLabel}>{historyCards.length === 1 ? 'trip' : 'trips'}</Text>
+                            </View>
                         </View>
-                    )}
-                </View>
+
+                        {historyLoading ? (
+                            <View style={styles.historyState}>
+                                <ActivityIndicator size="large" color={theme.colors.brand} />
+                                <Text style={styles.placeholderText}>Loading history…</Text>
+                            </View>
+                        ) : historyError ? (
+                            <View style={styles.historyState}>
+                                <MaterialCommunityIcons name="alert-circle-outline" size={38} color={theme.colors.danger} />
+                                <Text style={styles.placeholderTitle}>Could not load history</Text>
+                                <Text style={styles.placeholderText}>Check your connection and try again.</Text>
+                                <TouchableOpacity onPress={handleRefresh} style={styles.retryButton}>
+                                    <Text style={styles.retryText}>Retry</Text>
+                                </TouchableOpacity>
+                            </View>
+                        ) : historyCards.length === 0 ? (
+                            <View style={styles.historyState}>
+                                <MaterialCommunityIcons name="calendar-blank-outline" size={42} color={theme.colors.textMuted} />
+                                <Text style={styles.placeholderTitle}>No history for this date</Text>
+                                <Text style={styles.placeholderText}>Choose another available date above.</Text>
+                            </View>
+                        ) : (
+                            <View style={styles.historyList}>
+                                {historyCards.map(card => {
+                                    const firstTime = pointTimestamp(card.firstPoint);
+                                    const lastTime = pointTimestamp(card.lastPoint);
+                                    const hasDifferentEnd = card.points.length > 1 && lastTime && lastTime !== firstTime;
+                                    const sameLocation = card.startLocation && card.startLocation === card.endLocation;
+                                    const shortDoc = card.docId?.includes('/') ? card.docId.split('/').pop() : card.docId;
+
+                                    return (
+                                        <View key={card.docId || `history-${card.index}`} style={styles.historyCard}>
+                                            <View style={styles.historyCardHeader}>
+                                                <View style={styles.historyTripIcon}>
+                                                    <MaterialCommunityIcons name="briefcase-clock-outline" size={20} color={theme.colors.brand} />
+                                                </View>
+                                                <View style={styles.historyTripTitleWrap}>
+                                                    <Text style={styles.historyTripTitle}>OnDuty trip {card.index + 1}</Text>
+                                                    <Text style={styles.historyDocId} numberOfLines={1}>{shortDoc || card.docId}</Text>
+                                                </View>
+                                                <View style={styles.historyPointBadge}>
+                                                    <Text style={styles.historyPointText}>{card.points.length} {card.points.length === 1 ? 'point' : 'points'}</Text>
+                                                </View>
+                                            </View>
+
+                                            <View style={styles.historyTimeRow}>
+                                                <MaterialCommunityIcons name="clock-outline" size={16} color={theme.colors.textMuted} />
+                                                <Text style={styles.historyTimeText}>
+                                                    {firstTime ? moment(firstTime).format('hh:mm A') : 'Time unavailable'}
+                                                    {hasDifferentEnd ? `  →  ${moment(lastTime).format('hh:mm A')}` : ''}
+                                                </Text>
+                                            </View>
+
+                                            {sameLocation ? (
+                                                <View style={styles.historyLocationRow}>
+                                                    <View style={[styles.historyLocationDot, styles.historyLocationDotStart]} />
+                                                    <View style={styles.historyLocationCopy}>
+                                                        <Text style={styles.historyLocationLabel}>Recorded location</Text>
+                                                        <Text style={styles.historyLocationValue}>{card.startLocation}</Text>
+                                                    </View>
+                                                </View>
+                                            ) : (
+                                                <>
+                                                    <View style={styles.historyLocationRow}>
+                                                        <View style={[styles.historyLocationDot, styles.historyLocationDotStart]} />
+                                                        <View style={styles.historyLocationCopy}>
+                                                            <Text style={styles.historyLocationLabel}>Start</Text>
+                                                            <Text style={styles.historyLocationValue}>{card.startLocation || 'Location unavailable'}</Text>
+                                                        </View>
+                                                    </View>
+                                                    <View style={styles.historyLocationConnector} />
+                                                    <View style={styles.historyLocationRow}>
+                                                        <View style={[styles.historyLocationDot, styles.historyLocationDotEnd]} />
+                                                        <View style={styles.historyLocationCopy}>
+                                                            <Text style={styles.historyLocationLabel}>Latest recorded</Text>
+                                                            <Text style={styles.historyLocationValue}>{card.endLocation || 'Location unavailable'}</Text>
+                                                        </View>
+                                                    </View>
+                                                </>
+                                            )}
+                                        </View>
+                                    );
+                                })}
+                            </View>
+                        )}
+
+                        {historyFetching && !historyLoading && (
+                            <View style={styles.historyRefreshing}>
+                                <ActivityIndicator size="small" color={theme.colors.brand} />
+                                <Text style={styles.historyRefreshingText}>Refreshing…</Text>
+                            </View>
+                        )}
+                    </View>
+                )}
 
                 <Text style={styles.privacyNote}>
                     Location visibility is limited to your own account and employees assigned to your HR/HOD account.
                 </Text>
-                <Text style={styles.mapAttribution}>Map data © OpenStreetMap contributors</Text>
+                {mode === 'live' && (
+                    <Text style={styles.mapAttribution}>Map data © OpenStreetMap contributors</Text>
+                )}
             </ScrollView>
         </View>
     );
@@ -871,6 +916,7 @@ export default function LocationTrackingScreen() {
 
 const createStyles = theme => StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.colors.background },
+    flexOne: { flex: 1 },
     content: { padding: theme.layout.screenGutter, paddingBottom: theme.spacing.xxxl },
     titleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: theme.spacing.lg },
     titleIcon: {
@@ -957,24 +1003,99 @@ const createStyles = theme => StyleSheet.create({
         backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.borderSubtle,
         borderRadius: theme.radii.lg, paddingHorizontal: theme.spacing.md, marginBottom: theme.spacing.md,
     },
-    tripSectionWrap: {
-        marginBottom: 4,
+    historySection: {
+        backgroundColor: theme.colors.surface,
+        borderWidth: 1,
+        borderColor: theme.colors.borderSubtle,
+        borderRadius: theme.radii.lg,
+        padding: theme.spacing.md,
     },
-    tripList: { gap: theme.spacing.sm, paddingBottom: theme.spacing.md },
-    tripChip: {
+    historyHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        borderRadius: theme.radii.pill,
-        paddingHorizontal: theme.spacing.md,
-        paddingVertical: theme.spacing.sm,
+        justifyContent: 'space-between',
+        gap: theme.spacing.md,
+        paddingBottom: theme.spacing.md,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.colors.divider,
+    },
+    historyHeaderCopy: { flex: 1 },
+    historyDateLabel: { ...theme.typography.title, color: theme.colors.text },
+    historyEmployee: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 3 },
+    historyCountBadge: {
+        minWidth: 58,
+        alignItems: 'center',
+        paddingHorizontal: theme.spacing.sm,
+        paddingVertical: theme.spacing.xs,
+        borderRadius: theme.radii.md,
+        backgroundColor: theme.colors.brandSoft,
+    },
+    historyCountText: { ...theme.typography.title, color: theme.colors.brand },
+    historyCountLabel: { ...theme.typography.caption, color: theme.colors.brand },
+    historyState: {
+        minHeight: 220,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: theme.spacing.lg,
+        paddingVertical: theme.spacing.xl,
+    },
+    historyList: { paddingTop: theme.spacing.md, gap: theme.spacing.md },
+    historyCard: {
+        padding: theme.spacing.md,
+        borderRadius: theme.radii.md,
         backgroundColor: theme.colors.surfaceSunken,
         borderWidth: 1,
         borderColor: theme.colors.borderSubtle,
     },
-    tripChipSelected: { backgroundColor: theme.colors.brandSoft, borderColor: theme.colors.brand },
-    tripText: { ...theme.typography.caption, color: theme.colors.textSecondary },
-    tripTextSelected: { color: theme.colors.brand, fontWeight: theme.fontWeights.semiBold },
+    historyCardHeader: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
+    historyTripIcon: {
+        width: 38,
+        height: 38,
+        borderRadius: theme.radii.md,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: theme.colors.brandSoft,
+    },
+    historyTripTitleWrap: { flex: 1 },
+    historyTripTitle: { ...theme.typography.label, color: theme.colors.text },
+    historyDocId: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 2 },
+    historyPointBadge: {
+        paddingHorizontal: theme.spacing.sm,
+        paddingVertical: 4,
+        borderRadius: theme.radii.pill,
+        backgroundColor: theme.colors.surface,
+    },
+    historyPointText: { ...theme.typography.caption, color: theme.colors.textSecondary },
+    historyTimeRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: theme.spacing.xs,
+        marginTop: theme.spacing.md,
+        paddingBottom: theme.spacing.sm,
+    },
+    historyTimeText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
+    historyLocationRow: { flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.sm },
+    historyLocationDot: { width: 11, height: 11, borderRadius: theme.radii.circle, marginTop: 4 },
+    historyLocationDotStart: { backgroundColor: theme.colors.success },
+    historyLocationDotEnd: { backgroundColor: theme.colors.brand },
+    historyLocationCopy: { flex: 1 },
+    historyLocationLabel: { ...theme.typography.caption, color: theme.colors.textMuted },
+    historyLocationValue: { ...theme.typography.bodySmall, color: theme.colors.text, marginTop: 2 },
+    historyLocationConnector: {
+        width: 1,
+        height: theme.spacing.md,
+        marginLeft: 5,
+        marginVertical: 3,
+        backgroundColor: theme.colors.borderSubtle,
+    },
+    historyRefreshing: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: theme.spacing.xs,
+        paddingTop: theme.spacing.md,
+    },
+    historyRefreshingText: { ...theme.typography.caption, color: theme.colors.textMuted },
     mapCard: {
         overflow: 'hidden', borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface,
         borderWidth: 1, borderColor: theme.colors.borderSubtle, ...theme.styles.shadow,
@@ -1029,7 +1150,6 @@ const createStyles = theme => StyleSheet.create({
     statCell: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, flexShrink: 1 },
     statText: { ...theme.typography.caption, color: theme.colors.textSecondary },
     staleNote: { ...theme.typography.caption, color: theme.colors.warning },
-    distance: { ...theme.typography.label, color: theme.colors.text },
     privacyNote: {
         ...theme.typography.caption, textAlign: 'center', color: theme.colors.textMuted,
         marginTop: theme.spacing.lg, lineHeight: 18,
