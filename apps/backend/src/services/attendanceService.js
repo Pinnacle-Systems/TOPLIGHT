@@ -3,6 +3,7 @@ import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { prisma_Connector } from "../config/prismaConfig.js";
 import { logServiceError } from "../utils/logger.js";
+import { getAttendanceSourceMarker } from "./attendanceSourceMarker.js";
 
 async function resolvePunchTarget(req, res) {
   const requesterIdcard = String(req?.headers?.idcard || "").trim();
@@ -66,7 +67,7 @@ async function resolvePunchTarget(req, res) {
     }
   }
 
-  return { COMPCODE: targetCompCode, Idcard: targetIdcard };
+  return { COMPCODE: targetCompCode, Idcard: targetIdcard, isDelegatedPunch };
 }
 
 // ---------------------------------------------------------------------------
@@ -131,7 +132,7 @@ function parseTimeToOracleString(timeInput, fallbackDate = new Date()) {
   return formatDateToOracle(fallbackDate).split(" ")[1];
 }
 
-async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, atttime, empname, location }) {
+async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, atttime, empname, sourceMarker }) {
   const UNQID = String(generateUniqueId_Number());
   const now = new Date();
   const istFormatted = formatDateToOracle(now) || "";
@@ -162,7 +163,7 @@ async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, attti
     COMPCODE,
     IDCARD: Idcard,
     USERNAME: empname ?? null,
-    IPADD: location ?? null,
+    IPADD: sourceMarker,
     INOUT: inout,               // 1 = IN, 0 = OUT
     PMNO: pmno,
     UNQID,
@@ -178,10 +179,10 @@ async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, attti
 // ---------------------------------------------------------------------------
 // PUNCH IN  â€” POST /attendance/punch-in
 // Headers : compcode, idcard
-// Body    : { idcard, compcode, empname, location }
+// Body    : { idcard, compcode, empname, manual? }
 // ---------------------------------------------------------------------------
 export async function punchIn(req, res) {
-  const { empname, location } = req.body;
+  const { empname } = req.body || {};
   let connection;
 
   try {
@@ -189,7 +190,11 @@ export async function punchIn(req, res) {
 
     console.log("punchIn target:", target);
     if (!target) return;
-    const { COMPCODE, Idcard } = target;
+    const { COMPCODE, Idcard, isDelegatedPunch } = target;
+    const sourceMarker = getAttendanceSourceMarker({
+      delegated: isDelegatedPunch,
+      manual: req.body?.manual,
+    });
     connection = await getConnection();
 
     // 1. Check last punch â€” must be INOUT=0 (OUT) or no row at all to allow IN
@@ -218,7 +223,7 @@ export async function punchIn(req, res) {
       pmno: 1,           // MOBATTLOG_TRG maps PMNO=2 to OUT; other values map to IN
       atttime: inTime,
       empname,
-      location,
+      sourceMarker,
     });
 
     if (!result?.rowsAffected || result.rowsAffected < 1) {
@@ -255,16 +260,19 @@ export async function punchIn(req, res) {
 // ---------------------------------------------------------------------------
 // PUNCH OUT  â€” PUT /attendance/punch-out
 // Headers : compcode, idcard
-// Body    : { latitude, longitude, location }
+// Body    : { idcard?, compcode?, empname?, manual? }
 // ---------------------------------------------------------------------------
 export async function punchOut(req, res) {
-  const { location } = req.body;
   let connection;
 
   try {
     const target = await resolvePunchTarget(req, res);
     if (!target) return;
-    const { COMPCODE, Idcard } = target;
+    const { COMPCODE, Idcard, isDelegatedPunch } = target;
+    const sourceMarker = getAttendanceSourceMarker({
+      delegated: isDelegatedPunch,
+      manual: req.body?.manual,
+    });
     connection = await getConnection();
 
     // 1. Check last punch â€” must be INOUT=1 (IN) to allow OUT
@@ -297,8 +305,8 @@ export async function punchOut(req, res) {
       inout: 0,           // OUT
       pmno: 2,           // MOBATTLOG_TRG uses PMNO=2 to mark an OUT punch
       atttime: outTime,
-      empname: req.body.empname || lastPunch?.username || null,
-      location,
+      empname: req.body?.empname || lastPunch?.username || null,
+      sourceMarker,
     });
 
     if (!result?.rowsAffected || result.rowsAffected < 1) {
