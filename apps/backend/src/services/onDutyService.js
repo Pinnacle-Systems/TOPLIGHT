@@ -8,7 +8,7 @@ import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { compressedFilePaths, jsonFilePaths } from "../utils/paths.js";
 import { mapOnduty, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
 import { logServiceError } from "../utils/logger.js";
-import { validateOndutyInLocation, ONDUTY_LOCATION_ERROR } from "./ondutyLocationValidation.js";
+import { validateOndutyInLocation, readOptionalOndutyOutLocation, validStoredCoordinatePair, ONDUTY_LOCATION_ERROR } from "./ondutyLocationValidation.js";
 
 import { promises as fsp } from 'fs';
 import fetch from "node-fetch";
@@ -383,35 +383,7 @@ export async function getIn(req, res) {
       }
     });
 
-    if (result && (!result.inLocation || result.inLocation === 'Location unavailable' || !result.inLatitude || Number(result.inLatitude) === 0)) {
-      try {
-        const firstTrack = await prisma_Connector.location.findFirst({
-          where: { docId: result.docId },
-          orderBy: { id: 'asc' },
-        });
-        const bestTrack = firstTrack || await prisma_Connector.location.findFirst({
-          where: { userId: Idcard, compCode: COMPCODE },
-          orderBy: { id: 'desc' },
-        });
-        if (bestTrack && bestTrack.latitude && bestTrack.longitude && Number(bestTrack.latitude) !== 0) {
-          result.inLatitude = String(bestTrack.latitude);
-          result.inLongtiude = String(bestTrack.longitude);
-          result.inLocation = bestTrack.address || `Near ${Number(bestTrack.latitude).toFixed(4)}, ${Number(bestTrack.longitude).toFixed(4)}`;
-          await prisma_Connector.onduty.update({
-            where: { id: result.id },
-            data: {
-              inLocation: result.inLocation,
-              inLatitude: result.inLatitude,
-              inLongtiude: result.inLongtiude,
-            }
-          });
-        }
-      } catch (healErr) {
-        logServiceError('OnDutyService:getIn', healErr, req);
-        console.warn('[getIn] Failed to heal departure location:', healErr);
-      }
-    }
-
+    // Return the stored departure location as-is; reads must not backfill it.
     res.json({ status: 1, data: mapOnduty(result) });
   }
   catch (err) {
@@ -766,8 +738,8 @@ export async function requestOnduty(req, res) {
 
     await prisma_Connector.trackers.upsert({
       where: { userId: prismaRecord.idCard },
-      create: { userId: prismaRecord.idCard, isLive: true, compCode: COMPCODE, empName: prismaRecord.empName },
-      update: { userId: prismaRecord.idCard, isLive: true, compCode: COMPCODE, empName: prismaRecord.empName },
+      create: { userId: prismaRecord.idCard, isLive: false, compCode: COMPCODE, empName: prismaRecord.empName },
+      update: { isLive: false, docId: null, compCode: COMPCODE, empName: prismaRecord.empName },
     });
 
     return res.status(201).json({
@@ -1015,7 +987,7 @@ async function getPermittedTrackingUsers(access) {
   return access.allowedUsers.map(user => {
     const tracker = trackersByUser.get(user.idCard);
     const activeDocId = activeDocByUser.get(user.idCard);
-    const isLive = Boolean(tracker?.isLive || activeDocId);
+    const isLive = Boolean(tracker?.isLive && activeDocId && tracker.docId === activeDocId);
     return {
       ...(tracker || {}),
       userId: user.idCard,
@@ -1080,7 +1052,7 @@ export async function get_live_location(req, res) {
       where: { compCode: access.COMPCODE, userId: userId, inOut: 'IN' },
       orderBy: { createdAt: 'desc' },
     });
-    const isLive = Boolean(tracker?.isLive || activeOnduty);
+    const isLive = Boolean(tracker?.isLive && activeOnduty && tracker.docId === activeOnduty.docId);
 
     // Strictly enforce: only live duty records show in get_live_location
     if (!isLive) {
@@ -1097,33 +1069,8 @@ export async function get_live_location(req, res) {
       });
     }
 
-    if (!latestLocation) {
-      latestLocation = await prisma_Connector.location.findFirst({
-        where: { compCode: access.COMPCODE, userId: userId },
-        orderBy: { createdAt: 'desc' },
-      });
-    }
-
-    if (!latestLocation && activeOnduty) {
-      const hasIn = Number.isFinite(Number(activeOnduty.inLatitude)) && Number.isFinite(Number(activeOnduty.inLongtiude));
-      if (hasIn) {
-        const time = activeOnduty.docDate || activeOnduty.createdAt;
-        latestLocation = {
-          id: `onduty-in-${activeOnduty.docId}`,
-          userId: userId,
-          compCode: access.COMPCODE,
-          latitude: Number(activeOnduty.inLatitude),
-          longitude: Number(activeOnduty.inLongtiude),
-          docId: activeOnduty.docId,
-          locationName: activeOnduty.inLocation,
-          createdAt: time,
-          timeStamp: new Date(time).getTime(),
-          timestamp: new Date(time).getTime(),
-        };
-      }
-    }
-
-    if (!latestLocation) return res.json([]);
+    // Never substitute another trip or the departure fix for live tracking.
+    if (!latestLocation || !validStoredCoordinatePair(latestLocation.latitude, latestLocation.longitude)) return res.json([]);
 
     const numLat = Number(latestLocation.latitude);
     const numLon = Number(latestLocation.longitude);
@@ -1184,53 +1131,16 @@ export async function requestReachedOut(req, res) {
 
     const endKmVal = reset?.Evechilekm ?? reset?.endVehicleKm ?? reset?.end_km ?? reset?.endKm;
 
-    let rOutLat = reset.out_latitude != null ? String(reset.out_latitude) : (reset.outLatitude != null ? String(reset.outLatitude) : null);
-    let rOutLon = reset.out_longtiude != null ? String(reset.out_longtiude) : (reset.outLongtiude != null ? String(reset.outLongtiude) : null);
-    let rOutLocation = reset.out_location ?? reset.outLocation ?? null;
-
-    const numRLat = Number(rOutLat);
-    const numRLon = Number(rOutLon);
-    const hasValidRCoords = Boolean(numRLat && numRLon && !(numRLat === 0 && numRLon === 0));
-
-    if (!hasValidRCoords) {
-      rOutLat = null;
-      rOutLon = null;
-    }
-
-    if (rOutLocation && (rOutLocation.includes('Unknown') || rOutLocation === 'Location retrieved on submission' || rOutLocation === 'GPS coordinates ready')) {
-      rOutLocation = hasValidRCoords ? `Near ${numRLat.toFixed(4)}, ${numRLon.toFixed(4)}` : null;
-    }
-
-    if (!rOutLat && !currentOnduty.outLatitude && currentOnduty.inLatitude && currentOnduty.inLongtiude) {
-      rOutLat = String(currentOnduty.inLatitude);
-      rOutLon = String(currentOnduty.inLongtiude);
-      rOutLocation = rOutLocation || currentOnduty.inLocation || `Near ${Number(rOutLat).toFixed(4)}, ${Number(rOutLon).toFixed(4)}`;
-    }
-
-    let rOutAddress = reset.out_address ?? reset.outAddress ?? null;
-    if (hasValidRCoords) {
-      const resolvedAddress = await getAddressFromCoords(rOutLat, rOutLon);
-      rOutAddress = rOutAddress || resolvedAddress;
-      if (!rOutLocation || rOutLocation === 'Location unavailable' || rOutLocation.includes('Unknown')) {
-        rOutLocation = resolvedAddress || `Near ${numRLat.toFixed(4)}, ${numRLon.toFixed(4)}`;
-      }
-    }
-
-    if (!rOutLocation || rOutLocation === 'Location unavailable') {
-      rOutLocation = currentOnduty.inLocation && currentOnduty.inLocation !== 'Location unavailable'
-        ? currentOnduty.inLocation
-        : 'Location unavailable';
-    }
+    // New clients omit location. Do not overwrite previously recorded OUT data
+    // on Reached unless a legacy client explicitly supplies a valid pair/address.
+    const outLocationData = readOptionalOndutyOutLocation(reset);
 
     const result = await prisma_Connector.onduty?.update({
       where: { docId: docid },
       data: {
         ...(reset.end_km != null || reset.endKm != null ? { endKm: String(reset.endKm ?? reset.end_km) } : {}),
         ...(reset.Evechilekm != null || reset.endVehicleKm != null ? { endVehicleKm: String(reset.endVehicleKm ?? reset.Evechilekm) } : {}),
-        ...(rOutLocation != null ? { outLocation: rOutLocation } : {}),
-        ...(rOutAddress != null ? { outAddress: rOutAddress } : {}),
-        ...(rOutLat != null ? { outLatitude: rOutLat } : {}),
-        ...(rOutLon != null ? { outLongtiude: rOutLon } : {}),
+        ...(outLocationData || {}),
         inOut: "OUT",
         updatedAt: new Date()
       }
@@ -1283,41 +1193,7 @@ export async function get_reached(req, res) {
     if (result?.endVehicleKm) {
       res.json({ status: 0, data: {} });
     } else if (result) {
-      // Heal inLocation/inLatitude if missing or 'Location unavailable'
-      if (!result.inLocation || result.inLocation === 'Location unavailable' || !result.inLatitude || Number(result.inLatitude) === 0) {
-        try {
-          const firstTrack = await prisma_Connector.location.findFirst({
-            where: { docId: targetDocId },
-            orderBy: { id: 'asc' },
-          });
-          const bestTrack = firstTrack || await prisma_Connector.location.findFirst({
-            where: { userId: Idcard, compCode: COMPCODE },
-            orderBy: { id: 'desc' },
-          });
-          if (bestTrack && bestTrack.latitude && bestTrack.longitude && Number(bestTrack.latitude) !== 0) {
-            result.inLatitude = String(bestTrack.latitude);
-            result.inLongtiude = String(bestTrack.longitude);
-            result.inLocation = bestTrack.address || `Near ${Number(bestTrack.latitude).toFixed(4)}, ${Number(bestTrack.longitude).toFixed(4)}`;
-
-            await prisma_Connector.onduty.update({
-              where: { id: result.id },
-              data: {
-                inLocation: result.inLocation,
-                inLatitude: result.inLatitude,
-                inLongtiude: result.inLongtiude,
-              }
-            });
-          } else if (!result.inLocation || result.inLocation === 'Location unavailable') {
-            result.inLocation = 'Location unavailable';
-          }
-        } catch (healErr) {
-          logServiceError('OnDutyService:get_reached', healErr, req);
-          console.warn('[get_reached] Failed to heal departure location:', healErr);
-          if (!result.inLocation || result.inLocation === 'Location unavailable') {
-            result.inLocation = 'Location unavailable';
-          }
-        }
-      }
+      // No historical location backfill or mutation on this read.
       res.json({ status: 1, data: mapOnduty(result) });
     } else {
       res.json({ status: 0, data: {} });
@@ -1430,8 +1306,8 @@ export async function get_history_location(req, res) {
       if (!docIds.includes(docId)) docIds.push(docId);
       groupedData[docId] = groupedData[docId] || [];
 
-      const hasIn = Number.isFinite(Number(trip.inLatitude)) && Number.isFinite(Number(trip.inLongtiude));
-      const hasOut = Number.isFinite(Number(trip.outLatitude)) && Number.isFinite(Number(trip.outLongtiude));
+      const hasIn = validStoredCoordinatePair(trip.inLatitude, trip.inLongtiude);
+      const hasOut = validStoredCoordinatePair(trip.outLatitude, trip.outLongtiude);
 
       // If no location points exist yet for this trip, add start and end points from onduty
       if (groupedData[docId].length === 0) {
@@ -1570,61 +1446,13 @@ export async function requestOndutyOut(req, res) {
   const Idcard = String(req?.headers?.idcard);
   const out_time = formatDateToOracle(new Date()).split(' ')[1];
 
-  let outLat = reset.out_latitude != null ? String(reset.out_latitude) : (reset.outLatitude != null ? String(reset.outLatitude) : null);
-  let outLon = reset.out_longtiude != null ? String(reset.out_longtiude) : (reset.outLongtiude != null ? String(reset.outLongtiude) : null);
-  let outLocation = reset.out_location ?? reset.outLocation ?? null;
-
-  const numLat = Number(outLat);
-  const numLon = Number(outLon);
-
-  // If frontend passed 0 or empty coordinates, fallback to the latest tracked location from background service
-  if ((!numLat || !numLon || (numLat === 0 && numLon === 0)) && docid) {
-    try {
-      let lastTrack = await prisma_Connector.location.findFirst({
-        where: { docId: docid },
-        orderBy: { id: 'desc' },
-      });
-      if (!lastTrack) {
-        lastTrack = await prisma_Connector.location.findFirst({
-          where: { userId: Idcard, compCode: COMPCODE },
-          orderBy: { id: 'desc' },
-        });
-      }
-      if (lastTrack && lastTrack.latitude && lastTrack.longitude && Number(lastTrack.latitude) !== 0) {
-        outLat = String(lastTrack.latitude);
-        outLon = String(lastTrack.longitude);
-      }
-    } catch (e) {
-      logServiceError('OnDutyService:requestOndutyOut', e, req);
-      console.warn('[requestOndutyOut] Fallback location tracking lookup error:', e);
-    }
-  }
-
-  // Auto-fetch backend location if non-zero coordinates exist
-  const validLat = Number(outLat);
-  const validLon = Number(outLon);
-  const hasValidOutCoords = Boolean(validLat && validLon && !(validLat === 0 && validLon === 0));
-
-  let outAddress = reset.out_address ?? reset.outAddress ?? null;
-  if (hasValidOutCoords) {
-    const addr = await getAddressFromCoords(outLat, outLon);
-    outAddress = outAddress || addr;
-    if (addr && (!outLocation || outLocation.includes('Unknown') || outLocation === 'Location unavailable' || outLocation === 'Location retrieved on submission' || outLocation === 'GPS coordinates ready')) {
-      outLocation = addr;
-    }
-  } else {
-    outLat = null;
-    outLon = null;
-  }
-
-  // Clean up placeholders
-  if (!outLocation || outLocation.includes('Unknown') || outLocation === 'Location retrieved on submission' || outLocation === 'GPS coordinates ready' || outLocation === 'Location unavailable') {
-    if (hasValidOutCoords) {
-      outLocation = `Near ${validLat.toFixed(4)}, ${validLon.toFixed(4)}`;
-    } else {
-      outLocation = 'Location Unavailable';
-    }
-  }
+  // OUT requires no location. Never query tracking history or copy the IN fix.
+  const outLocationData = readOptionalOndutyOutLocation(reset) || {
+    outLatitude: null,
+    outLongtiude: null,
+    outAddress: null,
+    outLocation: null,
+  };
 
   let connection = null;
 
@@ -1655,24 +1483,11 @@ export async function requestOndutyOut(req, res) {
       });
     }
 
-    // 4b. If still no out coordinates, fallback to the trip's start location
-    if (!outLat && existing.inLatitude && existing.inLongtiude && Number(existing.inLatitude) !== 0) {
-      outLat = String(existing.inLatitude);
-      outLon = String(existing.inLongtiude);
-      outAddress = outAddress || existing.inAddress;
-      if (!outLocation || outLocation === 'Location unavailable' || outLocation.includes('Unknown')) {
-        outLocation = existing.inLocation || `Near ${Number(outLat).toFixed(4)}, ${Number(outLon).toFixed(4)}`;
-      }
-    }
-
     // 5. Prisma UPDATE
     const result = await prisma_Connector.onduty.update({
       where: { docId: docid },
       data: {
-        outLocation: outLocation,
-        outLatitude: outLat,
-        outLongtiude: outLon,
-        outAddress: outAddress,
+        ...outLocationData,
         outTime: out_time,
         endKm: reset.end_km != null ? String(reset.end_km) : (reset.endKm != null ? String(reset.endKm) : null),
         endVehicleKm: reset.Evechilekm != null ? String(reset.Evechilekm) : (reset.endVehicleKm != null ? String(reset.endVehicleKm) : null),
@@ -1758,6 +1573,7 @@ export async function requestOndutyOut(req, res) {
         where: { docId: docid },
         data: {
           outLocation: existing.outLocation,
+          outAddress: existing.outAddress,
           outLatitude: existing.outLatitude,
           outLongtiude: existing.outLongtiude,
           outTime: existing.outTime,

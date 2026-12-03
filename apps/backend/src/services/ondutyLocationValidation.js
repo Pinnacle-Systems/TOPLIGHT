@@ -73,3 +73,28 @@ export function validateOndutyInLocation(body, now = Date.now()) {
     inLocation: Array.from(fullAddress).slice(0, 191).join(''),
   };
 }
+
+// For historical map points, null/empty values must never become zero via Number(null).
+export function validStoredCoordinatePair(latitude, longitude) {
+  return validCoordinatePair(finiteNumber(latitude), finiteNumber(longitude));
+}
+
+// The new app sends no OUT or Reached location. Preserve genuine supplied data
+// from legacy clients only when the coordinate pair and resolved address are
+// valid; never derive an OUT location from an IN fix or a tracking record.
+export function readOptionalOndutyOutLocation(body) {
+  const latitude = readNumberAlias(body.out_latitude, body.outLatitude);
+  const longitude = readNumberAlias(body.out_longtiude, body.outLongtiude);
+  if (!validCoordinatePair(latitude, longitude)) return null;
+
+  const address = [body.out_address, body.outAddress, body.out_location, body.outLocation]
+    .find(validLocationAddress);
+  if (!address) return null;
+  const fullAddress = address.trim();
+  return {
+    outLatitude: String(latitude),
+    outLongtiude: String(longitude),
+    outAddress: fullAddress,
+    outLocation: Array.from(fullAddress).slice(0, 191).join(''),
+  };
+}
