@@ -61,7 +61,7 @@ const MainApp = () => {
 
         const subscription = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
         return () => subscription.remove();
-    }, [isAuthenticated]);
+    }, [dispatch, isAuthenticated]);
     
     // UserDetails are populated inside SplashScreen from AsyncStorage
     const { isAdmin, GCOMPCODE, roleId, level } = useSelector(state => state.UserDetails);
