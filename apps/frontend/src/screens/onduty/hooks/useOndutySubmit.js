@@ -50,9 +50,9 @@ export function useOndutySubmit({
         const unsubscribe = navigation?.addListener?.('blur', cancelLocationAttempt);
         const subscription = AppState.addEventListener('change', state => {
             const attempt = attemptRef.current;
-            // The Android permission dialog can interrupt the activity; continue
-            // only after it returns and the app is active. Cancel actual acquisition
-            // or geocoding if the user backgrounds the app.
+            // The permission helper waits briefly for the OS dialog to return.
+            // A navigation blur/unmount still cancels this attempt. Once acquisition
+            // starts, backgrounding aborts the attempt and removes its GPS callback.
             if (state !== 'active' && attempt && attempt.stage !== 'Checking location permission...') {
                 cancelLocationAttempt();
             }
@@ -184,6 +184,7 @@ export function useOndutySubmit({
         try {
             onStage('Checking active OnDuty session...');
             const activeSessionQuery = await refetchIn();
+            ensureAttempt();
             if (activeSessionQuery.error || activeSessionQuery.data?.status !== 1) {
                 showMessage({
                     message: 'Data Fetch Failed',
@@ -393,7 +394,10 @@ export function useOndutySubmit({
         overrideDocId,
         endKm,
     } = {}) => {
+        if (isSubmittingRef.current) return;
+        isSubmittingRef.current = true;
         setIsSubmitting(true);
+        setSubmissionStage('Saving OnDuty OUT...');
         try {
             const targetDocId = overrideDocId || docId;
             const hasKmEnabled = Boolean(formState.isKmEntryEnabled);
@@ -431,13 +435,18 @@ export function useOndutySubmit({
             const friendly = formatUserFriendlyError(e, 'Checkout failed. Please try again.');
             showMessage({ message: 'Checkout Failed', description: friendly, type: 'danger', duration: 4500 });
         } finally {
+            isSubmittingRef.current = false;
             setIsSubmitting(false);
+            setSubmissionStage('');
         }
-    }, [formState.isKmEntryEnabled, formState.end_km, requestOndutyOut, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting]);
+    }, [formState.isKmEntryEnabled, formState.end_km, requestOndutyOut, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting, setSubmissionStage]);
 
     // ── Confirm Reached ────────────────────────────────────────────────────────
     const handleReached = useCallback(async ({ docId, vehicleNo, reachedKm } = {}) => {
+        if (isSubmittingRef.current) return;
+        isSubmittingRef.current = true;
         setIsSubmitting(true);
+        setSubmissionStage('Confirming Reached...');
         try {
             const hasKmEnabled = Boolean(formState.isKmEntryEnabled);
 
@@ -485,9 +494,11 @@ export function useOndutySubmit({
             const friendly = formatUserFriendlyError(e, 'Confirmation failed. Please try again.');
             showMessage({ message: 'Failed', description: friendly, type: 'danger', duration: 4500 });
         } finally {
+            isSubmittingRef.current = false;
             setIsSubmitting(false);
+            setSubmissionStage('');
         }
-    }, [requestReachedOut, formState.isKmEntryEnabled, formState.reached_km, formState.vechileno, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting, navigation]);
+    }, [requestReachedOut, formState.isKmEntryEnabled, formState.reached_km, formState.vechileno, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting, setSubmissionStage, navigation]);
 
     return { handleSubmitIN, handleSubmitOUT, handleReached, cancelLocationAttempt };
 }

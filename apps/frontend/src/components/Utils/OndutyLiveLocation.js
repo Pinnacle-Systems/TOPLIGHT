@@ -40,6 +40,40 @@ function ensureActive(signal) {
     if (signal.aborted || AppState.currentState !== 'active') throw locationFailure('cancelled');
 }
 
+// Android may deliver the permission result before AppState emits 'active'.
+// This short, event-driven wait belongs only to the currently explicit punch
+// attempt; it does not start a new location request on app resume.
+function waitForPermissionDialogReturn(signal) {
+    if (signal.aborted) return Promise.reject(locationFailure('cancelled'));
+    if (AppState.currentState === 'active') return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+        let done = false;
+        let timer;
+        let subscription;
+        const finish = (error) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            subscription?.remove();
+            signal.removeEventListener('abort', onAbort);
+            if (error) reject(error);
+            else resolve();
+        };
+        const onAbort = () => finish(locationFailure('cancelled'));
+        subscription = AppState.addEventListener('change', state => {
+            if (state === 'active') finish();
+        });
+        signal.addEventListener('abort', onAbort);
+        timer = setTimeout(onAbort, 3000);
+
+        // Recheck after registering the listener to avoid losing an event
+        // that arrived between the initial check and subscription.
+        if (signal.aborted) onAbort();
+        else if (AppState.currentState === 'active') finish();
+    });
+}
+
 function bounded(promise, ms, signal, cancel = () => {}) {
     return new Promise((resolve, reject) => {
         let done = false;
@@ -73,7 +107,17 @@ export async function fetchFreshOndutyLocation({ signal, onStage }) {
     ensureActive(signal);
     if (!permission.precise) {
         permission = await requestForegroundLocationPermission();
+        await waitForPermissionDialogReturn(signal);
         ensureActive(signal);
+        // Read actual permission state again after the OS dialog returns.
+        // Retain the request's BLOCKED result when no permission was granted.
+        const actual = await checkForegroundLocationPermission();
+        ensureActive(signal);
+        if (actual.precise || actual.level === LOCATION_PERMISSION_LEVEL.APPROXIMATE) {
+            permission = actual;
+        } else if (permission.precise || permission.level === LOCATION_PERMISSION_LEVEL.APPROXIMATE) {
+            permission = actual;
+        }
     }
     if (!permission.precise) {
         throw locationFailure(permission.level === LOCATION_PERMISSION_LEVEL.BLOCKED ||
