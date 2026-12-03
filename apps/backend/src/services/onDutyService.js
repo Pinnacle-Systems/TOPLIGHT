@@ -8,6 +8,8 @@ import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { compressedFilePaths, jsonFilePaths } from "../utils/paths.js";
 import { mapOnduty, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
 import { logServiceError } from "../utils/logger.js";
+import { submitOndutyOracleWrite } from "./ondutyOracleSync.js";
+import { validateOndutyInLocation, readOptionalOndutyOutLocation, validStoredCoordinatePair, ONDUTY_LOCATION_ERROR } from "./ondutyLocationValidation.js";
 
 import { promises as fsp } from 'fs';
 import fetch from "node-fetch";
@@ -299,7 +301,7 @@ async function getNextAtomicSequence(COMPCODE) {
       data: { count: { increment: 1 } }
     });
   } catch (err) {
-    logServiceError('OnDutyService:getPermissionRequest', err, req);
+    logServiceError('OnDutyService:getPermissionRequest', err);
     if (err.code === 'P2025') {
       counter = await docModel.upsert({
         where: { id: 1 },
@@ -382,35 +384,7 @@ export async function getIn(req, res) {
       }
     });
 
-    if (result && (!result.inLocation || result.inLocation === 'Location unavailable' || !result.inLatitude || Number(result.inLatitude) === 0)) {
-      try {
-        const firstTrack = await prisma_Connector.location.findFirst({
-          where: { docId: result.docId },
-          orderBy: { id: 'asc' },
-        });
-        const bestTrack = firstTrack || await prisma_Connector.location.findFirst({
-          where: { userId: Idcard, compCode: COMPCODE },
-          orderBy: { id: 'desc' },
-        });
-        if (bestTrack && bestTrack.latitude && bestTrack.longitude && Number(bestTrack.latitude) !== 0) {
-          result.inLatitude = String(bestTrack.latitude);
-          result.inLongtiude = String(bestTrack.longitude);
-          result.inLocation = bestTrack.address || `Near ${Number(bestTrack.latitude).toFixed(4)}, ${Number(bestTrack.longitude).toFixed(4)}`;
-          await prisma_Connector.onduty.update({
-            where: { id: result.id },
-            data: {
-              inLocation: result.inLocation,
-              inLatitude: result.inLatitude,
-              inLongtiude: result.inLongtiude,
-            }
-          });
-        }
-      } catch (healErr) {
-        logServiceError('OnDutyService:getIn', healErr, req);
-        console.warn('[getIn] Failed to heal departure location:', healErr);
-      }
-    }
-
+    // Return the stored departure location as-is; reads must not backfill it.
     res.json({ status: 1, data: mapOnduty(result) });
   }
   catch (err) {
@@ -551,17 +525,23 @@ export async function requestOnduty(req, res) {
     if (photoPath && fs.existsSync(photoPath)) fs.unlinkSync(photoPath);
   };
 
-  let connection = null;
   let prismaRecord = null;
-  let isNewPrismaRow = false;
+  let mysqlSaved = false;
 
   try {
-    const { category, create, docid, docCount, Isgo_onduty } = req.body;
+    const { category, create, docid, docCount, Isgo_onduty } = req.body || {};
 
     // 1. Validate
     if (!category || !create) {
       cleanupFile();
       return res.status(400).json({ status: 0, message: 'Category and create fields are required.' });
+    }
+
+    // Reject missing, stale, inaccurate or unresolved location before any DB write.
+    const location = validateOndutyInLocation(req.body);
+    if (!location) {
+      cleanupFile();
+      return res.status(400).json({ status: 0, message: ONDUTY_LOCATION_ERROR });
     }
 
     const approvalType = String(req.body.approval || 'HOD').toUpperCase();
@@ -614,51 +594,16 @@ export async function requestOnduty(req, res) {
 
     const in_time = formatDateToOracle(new Date()).split(' ')[1];
 
-    // Auto-fetch backend location
-    let numInLat = Number(req.body.in_latitude);
-    let numInLon = Number(req.body.in_longtiude);
-    let hasValidInCoords = Boolean(numInLat && numInLon && !(numInLat === 0 && numInLon === 0));
-
-    // Fallback: check recent tracked location in prisma.location if frontend didn't supply valid coordinates
-    if (!hasValidInCoords) {
-      try {
-        const lastTrack = await prisma_Connector.location.findFirst({
-          where: { userId: String(req.headers.idcard || req.body.idcard), compCode: COMPCODE },
-          orderBy: { id: 'desc' },
-        });
-        if (lastTrack && lastTrack.latitude && lastTrack.longitude && Number(lastTrack.latitude) !== 0) {
-          req.body.in_latitude = String(lastTrack.latitude);
-          req.body.in_longtiude = String(lastTrack.longitude);
-          numInLat = Number(lastTrack.latitude);
-          numInLon = Number(lastTrack.longitude);
-          hasValidInCoords = true;
-          if (lastTrack.address) {
-            req.body.in_location = lastTrack.address;
-          }
-        }
-      } catch (trackErr) {
-        logServiceError('OnDutyService:requestOnduty', trackErr, req);
-        console.warn('[requestOnduty] Fallback tracking lookup error:', trackErr);
-      }
-    }
-
-    if (hasValidInCoords) {
-      const resolvedInAddr = await getAddressFromCoords(req.body.in_latitude, req.body.in_longtiude);
-      req.body.in_address = req.body.in_address || req.body.inAddress || resolvedInAddr;
-      if (!req.body.in_location || req.body.in_location.includes('Unknown') || req.body.in_location === 'Location unavailable' || req.body.in_location === 'Location retrieved on submission' || req.body.in_location === 'GPS coordinates ready') {
-        req.body.in_location = resolvedInAddr || `Near ${numInLat.toFixed(4)}, ${numInLon.toFixed(4)}`;
-      }
-    } else {
-      req.body.in_latitude = null;
-      req.body.in_longtiude = null;
-      req.body.in_address = null;
-    }
-
-    if (!req.body.in_location || req.body.in_location.includes('Unknown') || req.body.in_location === 'Location retrieved on submission' || req.body.in_location === 'GPS coordinates ready' || req.body.in_location === 'Location unavailable') {
-      req.body.in_location = hasValidInCoords ? `Near ${numInLat.toFixed(4)}, ${numInLon.toFixed(4)}` : 'Location unavailable';
-    }
-
-    const prismaData = buildPrismaData(req.body, photoname, in_time);
+    // Never resolve location again or substitute coordinates from previous trips.
+    // The validated fix overrides both payload naming conventions in the mapper.
+    const prismaData = {
+      ...buildPrismaData(req.body, photoname, in_time),
+      ...location,
+      outLocation: null,
+      outAddress: null,
+      outLatitude: null,
+      outLongtiude: null,
+    };
 
     // Defensive FK check: verify userId exists in MySQL User table to prevent P2003
     if (prismaData.userId) {
@@ -684,48 +629,29 @@ export async function requestOnduty(req, res) {
       }
     }
 
-    // 3. Resolve or create Prisma row
-    if (docid) {
-      const existing = await prisma_Connector.onduty.findUnique({ where: { docId: docid } });
-      const ownedByUser =
-        existing &&
-        (existing.idCard === req.headers.idcard || existing.idCard === req.body.idcard);
-
-      if (ownedByUser) {
-        prismaRecord = await prisma_Connector.onduty.update({
-          where: { docId: existing.docId },
-          data: { ...prismaData, inOut: 'IN', updatedAt: new Date() },
-        });
-        isNewPrismaRow = false;
-      }
-    }
-
-    if (!prismaRecord) {
-      // Step A: reserve a unique docid (minimal insert)
-      const reserved = await reserveDocid(COMPCODE, req.headers.idcard);
-      isNewPrismaRow = true;
-
-      // Step B: write all the real data into that reserved row
-      prismaRecord = await prisma_Connector.onduty.update({
-        where: { id: reserved.id },
-        data: {
-          ...prismaData,
-          inOut: 'IN',
-          compCode: COMPCODE,
-          idCard: req.headers.idcard,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
+    // Save the business record and tracker together, independently of Oracle.
+    const existing = docid ? await prisma_Connector.onduty.findUnique({ where: { docId: docid } }) : null;
+    const reserved = existing && existing.idCard === req.headers.idcard &&
+      existing.compCode === COMPCODE && existing.create === 0 && existing.inOut === '';
+    const next = reserved ? null : await getNextAtomicSequence(COMPCODE);
+    prismaRecord = await prisma_Connector.$transaction(async tx => {
+      const data = {
+        ...prismaData, inOut: 'IN', compCode: COMPCODE,
+        idCard: req.headers.idcard, create: 1, updatedAt: new Date(),
+      };
+      const record = reserved
+        ? await tx.onduty.update({ where: { id: existing.id }, data })
+        : await tx.onduty.create({ data: { ...data, docId: next.docId, createdAt: new Date() } });
+      await tx.trackers.upsert({
+        where: { userId: record.idCard },
+        create: { userId: record.idCard, isLive: false, compCode: COMPCODE, empName: record.empName },
+        update: { isLive: false, docId: null, compCode: COMPCODE, empName: record.empName },
       });
-    }
+      return record;
+    });
+    mysqlSaved = true;
 
-    // 4. Oracle INSERT
-    connection = await getConnection(res);
-    if (!connection) {
-      cleanupFile();
-      return;
-    }
-
+    // Synchronize Oracle without rolling back an accepted MySQL transaction.
     const oracleData = {
       ID: generateUniqueId_Number(),
       DOCID: prismaRecord.docId,
@@ -773,33 +699,12 @@ export async function requestOnduty(req, res) {
       )
     `;
 
-    const oracleResult = await connection.execute(sql, oracleData);
-
-    if (!oracleResult?.rowsAffected || oracleResult.rowsAffected < 1) {
-      if (isNewPrismaRow) {
-        await prisma_Connector.onduty.delete({ where: { id: prismaRecord.id } });
-      }
-      cleanupFile();
-      return res.status(500).json({ status: 0, message: 'Oracle insert failed. Rolled back.' });
-    }
-
-    // 5. Both succeeded
-    await connection.commit();
-
-    await prisma_Connector.onduty.update({
-      where: { docId: prismaRecord.docId },
-      data: { create: 1 },
-    });
-
-    await prisma_Connector.trackers.upsert({
-      where: { userId: prismaRecord.idCard },
-      create: { userId: prismaRecord.idCard, isLive: true, compCode: COMPCODE, empName: prismaRecord.empName },
-      update: { userId: prismaRecord.idCard, isLive: true, compCode: COMPCODE, empName: prismaRecord.empName },
-    });
+    const oracleSync = await submitOndutyOracleWrite({ kind: 'IN', sql, binds: oracleData });
 
     return res.status(201).json({
       status: 1,
       message: 'Onduty request created successfully',
+      oracleSync,
       data: mapOnduty(prismaRecord),
     });
 
@@ -807,18 +712,9 @@ export async function requestOnduty(req, res) {
     logServiceError('OnDutyService:requestOnduty', err, req);
     console.error('requestOnduty error:', err);
 
-    try { await connection?.rollback(); } catch (_) { }
-
-    if (isNewPrismaRow && prismaRecord?.id) {
-      try {
-        await prisma_Connector.onduty.delete({ where: { id: prismaRecord.id } });
-        console.log(`Rolled back Prisma row id=${prismaRecord.id} docid=${prismaRecord.docId}`);
-      } catch (rbErr) {
-        logServiceError('OnDutyService:requestOnduty', rbErr, req);
-        console.error('Prisma rollback failed:', rbErr);
-      }
+    if (mysqlSaved) {
+      return res.status(201).json({ status: 1, message: 'Onduty saved in MySQL; Oracle synchronization pending.', oracleSync: 'pending', data: mapOnduty(prismaRecord) });
     }
-
     cleanupFile();
 
     if (err.code === 'P2002') {
@@ -851,8 +747,6 @@ export async function requestOnduty(req, res) {
       error: process.env.NODE_ENV === 'development' ? err.message : undefined,
     });
 
-  } finally {
-    try { await connection?.close(); } catch (_) { }
   }
 }
 
@@ -1042,7 +936,7 @@ async function getPermittedTrackingUsers(access) {
   return access.allowedUsers.map(user => {
     const tracker = trackersByUser.get(user.idCard);
     const activeDocId = activeDocByUser.get(user.idCard);
-    const isLive = Boolean(tracker?.isLive || activeDocId);
+    const isLive = Boolean(tracker?.isLive && activeDocId && tracker.docId === activeDocId);
     return {
       ...(tracker || {}),
       userId: user.idCard,
@@ -1107,7 +1001,7 @@ export async function get_live_location(req, res) {
       where: { compCode: access.COMPCODE, userId: userId, inOut: 'IN' },
       orderBy: { createdAt: 'desc' },
     });
-    const isLive = Boolean(tracker?.isLive || activeOnduty);
+    const isLive = Boolean(tracker?.isLive && activeOnduty && tracker.docId === activeOnduty.docId);
 
     // Strictly enforce: only live duty records show in get_live_location
     if (!isLive) {
@@ -1124,33 +1018,8 @@ export async function get_live_location(req, res) {
       });
     }
 
-    if (!latestLocation) {
-      latestLocation = await prisma_Connector.location.findFirst({
-        where: { compCode: access.COMPCODE, userId: userId },
-        orderBy: { createdAt: 'desc' },
-      });
-    }
-
-    if (!latestLocation && activeOnduty) {
-      const hasIn = Number.isFinite(Number(activeOnduty.inLatitude)) && Number.isFinite(Number(activeOnduty.inLongtiude));
-      if (hasIn) {
-        const time = activeOnduty.docDate || activeOnduty.createdAt;
-        latestLocation = {
-          id: `onduty-in-${activeOnduty.docId}`,
-          userId: userId,
-          compCode: access.COMPCODE,
-          latitude: Number(activeOnduty.inLatitude),
-          longitude: Number(activeOnduty.inLongtiude),
-          docId: activeOnduty.docId,
-          locationName: activeOnduty.inLocation,
-          createdAt: time,
-          timeStamp: new Date(time).getTime(),
-          timestamp: new Date(time).getTime(),
-        };
-      }
-    }
-
-    if (!latestLocation) return res.json([]);
+    // Never substitute another trip or the departure fix for live tracking.
+    if (!latestLocation || !validStoredCoordinatePair(latestLocation.latitude, latestLocation.longitude)) return res.json([]);
 
     const numLat = Number(latestLocation.latitude);
     const numLon = Number(latestLocation.longitude);
@@ -1211,53 +1080,16 @@ export async function requestReachedOut(req, res) {
 
     const endKmVal = reset?.Evechilekm ?? reset?.endVehicleKm ?? reset?.end_km ?? reset?.endKm;
 
-    let rOutLat = reset.out_latitude != null ? String(reset.out_latitude) : (reset.outLatitude != null ? String(reset.outLatitude) : null);
-    let rOutLon = reset.out_longtiude != null ? String(reset.out_longtiude) : (reset.outLongtiude != null ? String(reset.outLongtiude) : null);
-    let rOutLocation = reset.out_location ?? reset.outLocation ?? null;
-
-    const numRLat = Number(rOutLat);
-    const numRLon = Number(rOutLon);
-    const hasValidRCoords = Boolean(numRLat && numRLon && !(numRLat === 0 && numRLon === 0));
-
-    if (!hasValidRCoords) {
-      rOutLat = null;
-      rOutLon = null;
-    }
-
-    if (rOutLocation && (rOutLocation.includes('Unknown') || rOutLocation === 'Location retrieved on submission' || rOutLocation === 'GPS coordinates ready')) {
-      rOutLocation = hasValidRCoords ? `Near ${numRLat.toFixed(4)}, ${numRLon.toFixed(4)}` : null;
-    }
-
-    if (!rOutLat && !currentOnduty.outLatitude && currentOnduty.inLatitude && currentOnduty.inLongtiude) {
-      rOutLat = String(currentOnduty.inLatitude);
-      rOutLon = String(currentOnduty.inLongtiude);
-      rOutLocation = rOutLocation || currentOnduty.inLocation || `Near ${Number(rOutLat).toFixed(4)}, ${Number(rOutLon).toFixed(4)}`;
-    }
-
-    let rOutAddress = reset.out_address ?? reset.outAddress ?? null;
-    if (hasValidRCoords) {
-      const resolvedAddress = await getAddressFromCoords(rOutLat, rOutLon);
-      rOutAddress = rOutAddress || resolvedAddress;
-      if (!rOutLocation || rOutLocation === 'Location unavailable' || rOutLocation.includes('Unknown')) {
-        rOutLocation = resolvedAddress || `Near ${numRLat.toFixed(4)}, ${numRLon.toFixed(4)}`;
-      }
-    }
-
-    if (!rOutLocation || rOutLocation === 'Location unavailable') {
-      rOutLocation = currentOnduty.inLocation && currentOnduty.inLocation !== 'Location unavailable'
-        ? currentOnduty.inLocation
-        : 'Location unavailable';
-    }
+    // New clients omit location. Do not overwrite previously recorded OUT data
+    // on Reached unless a legacy client explicitly supplies a valid pair/address.
+    const outLocationData = readOptionalOndutyOutLocation(reset);
 
     const result = await prisma_Connector.onduty?.update({
       where: { docId: docid },
       data: {
         ...(reset.end_km != null || reset.endKm != null ? { endKm: String(reset.endKm ?? reset.end_km) } : {}),
         ...(reset.Evechilekm != null || reset.endVehicleKm != null ? { endVehicleKm: String(reset.endVehicleKm ?? reset.Evechilekm) } : {}),
-        ...(rOutLocation != null ? { outLocation: rOutLocation } : {}),
-        ...(rOutAddress != null ? { outAddress: rOutAddress } : {}),
-        ...(rOutLat != null ? { outLatitude: rOutLat } : {}),
-        ...(rOutLon != null ? { outLongtiude: rOutLon } : {}),
+        ...(outLocationData || {}),
         inOut: "OUT",
         updatedAt: new Date()
       }
@@ -1310,41 +1142,7 @@ export async function get_reached(req, res) {
     if (result?.endVehicleKm) {
       res.json({ status: 0, data: {} });
     } else if (result) {
-      // Heal inLocation/inLatitude if missing or 'Location unavailable'
-      if (!result.inLocation || result.inLocation === 'Location unavailable' || !result.inLatitude || Number(result.inLatitude) === 0) {
-        try {
-          const firstTrack = await prisma_Connector.location.findFirst({
-            where: { docId: targetDocId },
-            orderBy: { id: 'asc' },
-          });
-          const bestTrack = firstTrack || await prisma_Connector.location.findFirst({
-            where: { userId: Idcard, compCode: COMPCODE },
-            orderBy: { id: 'desc' },
-          });
-          if (bestTrack && bestTrack.latitude && bestTrack.longitude && Number(bestTrack.latitude) !== 0) {
-            result.inLatitude = String(bestTrack.latitude);
-            result.inLongtiude = String(bestTrack.longitude);
-            result.inLocation = bestTrack.address || `Near ${Number(bestTrack.latitude).toFixed(4)}, ${Number(bestTrack.longitude).toFixed(4)}`;
-
-            await prisma_Connector.onduty.update({
-              where: { id: result.id },
-              data: {
-                inLocation: result.inLocation,
-                inLatitude: result.inLatitude,
-                inLongtiude: result.inLongtiude,
-              }
-            });
-          } else if (!result.inLocation || result.inLocation === 'Location unavailable') {
-            result.inLocation = 'Location unavailable';
-          }
-        } catch (healErr) {
-          logServiceError('OnDutyService:get_reached', healErr, req);
-          console.warn('[get_reached] Failed to heal departure location:', healErr);
-          if (!result.inLocation || result.inLocation === 'Location unavailable') {
-            result.inLocation = 'Location unavailable';
-          }
-        }
-      }
+      // No historical location backfill or mutation on this read.
       res.json({ status: 1, data: mapOnduty(result) });
     } else {
       res.json({ status: 0, data: {} });
@@ -1457,8 +1255,8 @@ export async function get_history_location(req, res) {
       if (!docIds.includes(docId)) docIds.push(docId);
       groupedData[docId] = groupedData[docId] || [];
 
-      const hasIn = Number.isFinite(Number(trip.inLatitude)) && Number.isFinite(Number(trip.inLongtiude));
-      const hasOut = Number.isFinite(Number(trip.outLatitude)) && Number.isFinite(Number(trip.outLongtiude));
+      const hasIn = validStoredCoordinatePair(trip.inLatitude, trip.inLongtiude);
+      const hasOut = validStoredCoordinatePair(trip.outLatitude, trip.outLongtiude);
 
       // If no location points exist yet for this trip, add start and end points from onduty
       if (groupedData[docId].length === 0) {
@@ -1597,63 +1395,15 @@ export async function requestOndutyOut(req, res) {
   const Idcard = String(req?.headers?.idcard);
   const out_time = formatDateToOracle(new Date()).split(' ')[1];
 
-  let outLat = reset.out_latitude != null ? String(reset.out_latitude) : (reset.outLatitude != null ? String(reset.outLatitude) : null);
-  let outLon = reset.out_longtiude != null ? String(reset.out_longtiude) : (reset.outLongtiude != null ? String(reset.outLongtiude) : null);
-  let outLocation = reset.out_location ?? reset.outLocation ?? null;
+  // OUT requires no location. Never query tracking history or copy the IN fix.
+  const outLocationData = readOptionalOndutyOutLocation(reset) || {
+    outLatitude: null,
+    outLongtiude: null,
+    outAddress: null,
+    outLocation: null,
+  };
 
-  const numLat = Number(outLat);
-  const numLon = Number(outLon);
-
-  // If frontend passed 0 or empty coordinates, fallback to the latest tracked location from background service
-  if ((!numLat || !numLon || (numLat === 0 && numLon === 0)) && docid) {
-    try {
-      let lastTrack = await prisma_Connector.location.findFirst({
-        where: { docId: docid },
-        orderBy: { id: 'desc' },
-      });
-      if (!lastTrack) {
-        lastTrack = await prisma_Connector.location.findFirst({
-          where: { userId: Idcard, compCode: COMPCODE },
-          orderBy: { id: 'desc' },
-        });
-      }
-      if (lastTrack && lastTrack.latitude && lastTrack.longitude && Number(lastTrack.latitude) !== 0) {
-        outLat = String(lastTrack.latitude);
-        outLon = String(lastTrack.longitude);
-      }
-    } catch (e) {
-      logServiceError('OnDutyService:requestOndutyOut', e, req);
-      console.warn('[requestOndutyOut] Fallback location tracking lookup error:', e);
-    }
-  }
-
-  // Auto-fetch backend location if non-zero coordinates exist
-  const validLat = Number(outLat);
-  const validLon = Number(outLon);
-  const hasValidOutCoords = Boolean(validLat && validLon && !(validLat === 0 && validLon === 0));
-
-  let outAddress = reset.out_address ?? reset.outAddress ?? null;
-  if (hasValidOutCoords) {
-    const addr = await getAddressFromCoords(outLat, outLon);
-    outAddress = outAddress || addr;
-    if (addr && (!outLocation || outLocation.includes('Unknown') || outLocation === 'Location unavailable' || outLocation === 'Location retrieved on submission' || outLocation === 'GPS coordinates ready')) {
-      outLocation = addr;
-    }
-  } else {
-    outLat = null;
-    outLon = null;
-  }
-
-  // Clean up placeholders
-  if (!outLocation || outLocation.includes('Unknown') || outLocation === 'Location retrieved on submission' || outLocation === 'GPS coordinates ready' || outLocation === 'Location unavailable') {
-    if (hasValidOutCoords) {
-      outLocation = `Near ${validLat.toFixed(4)}, ${validLon.toFixed(4)}`;
-    } else {
-      outLocation = 'Location Unavailable';
-    }
-  }
-
-  let connection = null;
+  let savedResult = null;
 
   try {
     // 1. Validate
@@ -1669,7 +1419,7 @@ export async function requestOndutyOut(req, res) {
     }
 
     // 3. Security: ensure this user owns the record
-    if (existing.idCard !== Idcard) {
+    if (existing.idCard !== Idcard || existing.compCode !== COMPCODE) {
       return res.status(403).json({ status: 0, message: 'Unauthorized: This OnDuty record does not belong to you.' });
     }
 
@@ -1682,41 +1432,28 @@ export async function requestOndutyOut(req, res) {
       });
     }
 
-    // 4b. If still no out coordinates, fallback to the trip's start location
-    if (!outLat && existing.inLatitude && existing.inLongtiude && Number(existing.inLatitude) !== 0) {
-      outLat = String(existing.inLatitude);
-      outLon = String(existing.inLongtiude);
-      outAddress = outAddress || existing.inAddress;
-      if (!outLocation || outLocation === 'Location unavailable' || outLocation.includes('Unknown')) {
-        outLocation = existing.inLocation || `Near ${Number(outLat).toFixed(4)}, ${Number(outLon).toFixed(4)}`;
-      }
-    }
-
-    // 5. Prisma UPDATE
-    const result = await prisma_Connector.onduty.update({
-      where: { docId: docid },
-      data: {
-        outLocation: outLocation,
-        outLatitude: outLat,
-        outLongtiude: outLon,
-        outAddress: outAddress,
-        outTime: out_time,
-        endKm: reset.end_km != null ? String(reset.end_km) : (reset.endKm != null ? String(reset.endKm) : null),
-        endVehicleKm: reset.Evechilekm != null ? String(reset.Evechilekm) : (reset.endVehicleKm != null ? String(reset.endVehicleKm) : null),
-        toOnduty: reset.to_onduty === true || reset.to_onduty === 'true' || reset.toOnduty === true,
-        inOut: 'OUT',
-        updatedAt: new Date(),
-      },
+    // MySQL checkout and tracker state are one local transaction.
+    const toOnduty = reset.to_onduty === true || reset.to_onduty === 'true' || reset.toOnduty === true;
+    const result = await prisma_Connector.$transaction(async tx => {
+      const record = await tx.onduty.update({
+        where: { docId: docid },
+        data: {
+          ...outLocationData, outTime: out_time,
+          endKm: reset.end_km != null ? String(reset.end_km) : (reset.endKm != null ? String(reset.endKm) : null),
+          endVehicleKm: reset.Evechilekm != null ? String(reset.Evechilekm) : (reset.endVehicleKm != null ? String(reset.endVehicleKm) : null),
+          toOnduty, inOut: 'OUT', updatedAt: new Date(),
+        },
+      });
+      await tx.trackers.upsert({
+        where: { userId: Idcard },
+        create: { userId: Idcard, isLive: false, compCode: COMPCODE, docId: null, endDocId: toOnduty ? null : docid },
+        update: { isLive: false, compCode: COMPCODE, docId: null, endDocId: toOnduty ? '' : docid },
+      });
+      return record;
     });
+    savedResult = result;
 
-    if (!result?.id) {
-      return res.status(500).json({ status: 0, message: 'Prisma update failed.' });
-    }
-
-    // 6. Oracle UPDATE
-    connection = await getConnection(res);
-    if (!connection) return;
-
+    // Oracle sync follows any pending IN for this document.
     const sql = `
       UPDATE ONDUTY
       SET
@@ -1727,7 +1464,7 @@ export async function requestOndutyOut(req, res) {
         END_KM        = :END_KM,
         INOUT         = 'OUT',
         TO_ONDUTY     = :TO_ONDUTY,
-        UPDATEDAT     = SYSDATE,
+        UPDATEDAT     = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
         UPDATE_FLAG   = 1
       WHERE DOCID    = :DOCID
         AND COMPCODE = :COMPCODE
@@ -1740,68 +1477,19 @@ export async function requestOndutyOut(req, res) {
       OUT_TIME: result?.outTime ?? null,
       END_KM: result?.endKm ?? null,
       TO_ONDUTY: result?.toOnduty ? 1 : 0,
+      UPDATEDAT: formatDateToOracle(result.updatedAt),
       DOCID: result?.docId,
       COMPCODE: COMPCODE,
     };
 
-    const oracleResult = await connection.execute(sql, oracleBinds);
-
-    if (oracleResult?.rowsAffected > 0) {
-
-      // 7. Mark as synced
-      await prisma_Connector.onduty.update({
-        where: { docId: result?.docId },
-        data: { update: 1 },
-      });
-
-      // 8. Trackers update
-      await prisma_Connector.trackers.upsert({
-        where: { userId: Idcard },
-        create: {
-          userId: Idcard,
-          isLive: false,
-          compCode: COMPCODE,
-          docId: null,
-          endDocId: reset?.to_onduty ? null : docid,
-        },
-        update: {
-          isLive: false,
-          compCode: COMPCODE,
-          docId: null,
-          endDocId: reset?.to_onduty ? '' : docid,
-        },
-      });
-
-      return res.status(200).json({
-        status: 1,
-        data: mapOnduty(result),
-        isNext: !!reset?.to_onduty,
-        message: 'OnDuty OUT submitted successfully.',
-      });
-
-    } else {
-      // 9. Oracle failed Ã¢â‚¬â€ revert Prisma
-      await prisma_Connector.onduty.update({
-        where: { docId: docid },
-        data: {
-          outLocation: existing.outLocation,
-          outLatitude: existing.outLatitude,
-          outLongtiude: existing.outLongtiude,
-          outTime: existing.outTime,
-          endKm: existing.endKm,
-          endVehicleKm: existing.endVehicleKm,
-          inOut: existing.inOut,
-          toOnduty: existing.toOnduty,
-          updatedAt: existing.updatedAt,
-        },
-      });
-
-      return res.status(500).json({ status: 0, message: 'Oracle update failed. Prisma reverted.' });
-    }
+    const oracleSync = await submitOndutyOracleWrite({ kind: 'OUT', sql, binds: oracleBinds, updatedAt: result.updatedAt });
+    return res.status(200).json({ status: 1, data: mapOnduty(result), isNext: toOnduty,
+      message: 'OnDuty OUT submitted successfully.', oracleSync });
 
   } catch (err) {
     logServiceError('OnDutyService:requestOndutyOut', err, req);
     console.error('requestOndutyOut error:', err);
+    if (savedResult) return res.status(200).json({ status: 1, data: mapOnduty(savedResult), isNext: savedResult.toOnduty, message: 'OnDuty OUT saved in MySQL; Oracle synchronization pending.', oracleSync: 'pending' });
 
     if (err.code === 'P2002') {
       return res.status(409).json({ status: 0, message: 'Duplicate entry detected in trackers. Please try again.' });
@@ -1836,11 +1524,6 @@ export async function requestOndutyOut(req, res) {
       error: process.env.NODE_ENV === 'development' ? err.message : undefined,
     });
 
-  } finally {
-    try {
-      await connection?.commit();
-      await connection?.close();
-    } catch (_) { }
   }
 }
 
@@ -1852,7 +1535,7 @@ export async function requestonduty_Approval(req, res) {
   const rejectBy = req?.body?.rejectBy;
   const reject_reason = req?.body?.reject_reason || req?.body?.rejectRemark || req?.body?.rejectReason || req?.body?.reason || '';
 
-  let connection = null;
+  let savedResult = null;
 
   try {
     // 1. Validate
@@ -1908,9 +1591,8 @@ export async function requestonduty_Approval(req, res) {
       });
     }
 
-    // 4. Oracle UPDATE
-    connection = await getConnection(res);
-    if (!connection) return;
+    savedResult = result;
+    // Use the same per-document queue so approval cannot overtake IN.
 
     const sql = `
       UPDATE ONDUTY
@@ -1919,7 +1601,7 @@ export async function requestonduty_Approval(req, res) {
         APPROVEDBY     = :APPROVEDBY,
         REJECTBY       = :REJECTBY,
         REJECT_REASON  = :REJECT_REASON,
-        UPDATEDAT      = SYSDATE,
+        UPDATEDAT      = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
         UPDATE_FLAG    = 1
       WHERE DOCID    = :DOCID
         AND COMPCODE = :COMPCODE
@@ -1930,48 +1612,18 @@ export async function requestonduty_Approval(req, res) {
       APPROVEDBY: approvedBy ?? null,
       REJECTBY: rejectBy ?? null,
       REJECT_REASON: reject_reason ?? null,
+      UPDATEDAT: formatDateToOracle(result.updatedAt),
       DOCID: docid,
       COMPCODE: COMPCODE,
     };
 
-    const oracleResult = await connection.execute(sql, oracleBinds);
-
-    if (oracleResult?.rowsAffected > 0) {
-
-      // 5. Mark as synced
-      await prisma_Connector.onduty.update({
-        where: { docId: result?.docId },
-        data: { update: 1 },
-      });
-
-      return res.status(200).json({
-        status: 1,
-        data: mapOnduty(result),
-        message: `OnDuty ${p_app} successfully.`,
-      });
-
-    } else {
-      // 6. Oracle failed Ã¢â‚¬â€ revert Prisma
-      await prisma_Connector.onduty.update({
-        where: { docId: docid },
-        data: {
-          approvalStatus: existing.approvalStatus,
-          approvedBy: existing.approvedBy,
-          rejectBy: existing.rejectBy,
-          rejectReason: existing.rejectReason,
-          updatedAt: existing.updatedAt,
-        },
-      });
-
-      return res.status(500).json({
-        status: 0,
-        message: "Oracle update failed. Prisma reverted.",
-      });
-    }
+    const oracleSync = await submitOndutyOracleWrite({ kind: 'APPROVAL', sql, binds: oracleBinds, updatedAt: result.updatedAt });
+    return res.status(200).json({ status: 1, data: mapOnduty(result), message: `OnDuty ${p_app} successfully.`, oracleSync });
 
   } catch (err) {
     logServiceError('OnDutyService:requestonduty_Approval', err, req);
     console.error("requestonduty_Approval error:", err);
+    if (savedResult) return res.status(200).json({ status: 1, data: mapOnduty(savedResult), oracleSync: 'pending', message: 'OnDuty approval saved in MySQL; Oracle synchronization pending.' });
 
     if (err.code === "P2025") {
       return res.status(404).json({
@@ -1986,11 +1638,6 @@ export async function requestonduty_Approval(req, res) {
       error: process.env.NODE_ENV === "development" ? err.message : undefined,
     });
 
-  } finally {
-    try {
-      await connection?.commit();
-      await connection?.close();
-    } catch (_) { }
   }
 }
 

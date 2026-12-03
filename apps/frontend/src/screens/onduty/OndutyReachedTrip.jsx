@@ -79,17 +79,9 @@ export default function OndutyReachedTrip({
                 </View>
 
                 <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>LOCATION</Text>
+                    <Text style={styles.infoLabel}>DEPARTURE LOCATION</Text>
                     <Text style={styles.infoValue}>
-                        {(!reachedData?.in_location || reachedData.in_location === 'Location unavailable') && reachedData?.in_latitude && Number(reachedData.in_latitude) !== 0
-                            ? `Near ${Number(reachedData.in_latitude).toFixed(4)}, ${Number(reachedData.in_longtiude).toFixed(4)}`
-                            : (reachedData?.in_location && reachedData.in_location !== 'Location unavailable'
-                                ? reachedData.in_location
-                                : (reachedData?.in_latitude && Number(reachedData.in_latitude) !== 0
-                                    ? `Near ${Number(reachedData.in_latitude).toFixed(4)}, ${Number(reachedData.in_longtiude).toFixed(4)}`
-                                    : (reachedData?.out_location && reachedData.out_location !== 'Location unavailable'
-                                        ? reachedData.out_location
-                                        : 'Location unavailable')))}
+                        {reachedData?.in_address || reachedData?.in_location || 'Location not recorded'}
                     </Text>
                 </View>
 

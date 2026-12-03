@@ -26,12 +26,6 @@ export default function OndutyEntryForm({
     setCategoryDropdownOpen,
     othersText,
     onChangeOthers,
-    // Location Props
-    locationAddress,
-    latitude,
-    longitude,
-    loadingLocation,
-    onRefreshLocation,
     // KM Entry Props (Conditional)
     isKmEntryEnabled,
     vehicleOptions,
@@ -49,34 +43,6 @@ export default function OndutyEntryForm({
 }) {
     const { theme } = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
-
-    const numLat = Number(latitude) || 0;
-    const numLon = Number(longitude) || 0;
-    const hasCoords = numLat !== 0 || numLon !== 0;
-
-    const isAddressResolved = Boolean(
-        locationAddress &&
-        locationAddress !== 'Location unavailable' &&
-        !locationAddress.includes('Unknown') &&
-        !locationAddress.startsWith('Near ') &&
-        locationAddress !== 'Location unavailable'
-    );
-
-    const displayLocation = useMemo(() => {
-        if (loadingLocation) {
-            return 'Acquiring GPS location...';
-        }
-        if (isAddressResolved) {
-            return locationAddress;
-        }
-        if (locationAddress && locationAddress.startsWith('Near ')) {
-            return locationAddress;
-        }
-        if (hasCoords) {
-            return `Near ${numLat.toFixed(4)}, ${numLon.toFixed(4)}`;
-        }
-        return 'Location Disabled — Tap to Enable Location';
-    }, [loadingLocation, locationAddress, isAddressResolved, hasCoords, numLat, numLon]);
 
     // Map categories for DropDownPicker
     const categoryItems = (categoryOptions || []).map(item => ({
@@ -126,66 +92,13 @@ export default function OndutyEntryForm({
                 </View>
             ) : null}
 
-            {/* ── Office / Base Location Card ── */}
+            {/* Location is acquired only on an explicit punch attempt. */}
             <View style={styles.formCard}>
                 <View style={styles.cardHeader}>
-                    <MaterialCommunityIcons name="office-building-marker-outline" size={theme.controlSizes.iconSm} color={theme.colors.brand} />
+                    <MaterialCommunityIcons name="map-marker-outline" size={theme.controlSizes.iconSm} color={theme.colors.brand} />
                     <Text style={styles.cardHeaderText}>Current Location</Text>
-                    {loadingLocation ? (
-                        <ActivityIndicator size="small" color={theme.colors.brand} style={{ marginLeft: 'auto' }} />
-                    ) : onRefreshLocation ? (
-                        <TouchableOpacity
-                            onPress={onRefreshLocation}
-                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                            style={styles.refreshLocBtn}
-                            activeOpacity={0.7}
-                        >
-                            <MaterialCommunityIcons name="crosshairs-gps" size={16} color={theme.colors.brand} />
-                            <Text style={styles.refreshLocText}>Locate</Text>
-                        </TouchableOpacity>
-                    ) : null}
                 </View>
-
-                <TouchableOpacity 
-                    style={styles.locationBox}
-                    onPress={onRefreshLocation}
-                    activeOpacity={hasCoords ? 1 : 0.7}
-                    disabled={loadingLocation}
-                >
-                    <View style={styles.locationIconCircle}>
-                        <MaterialCommunityIcons
-                            name={loadingLocation ? "crosshairs-gps" : (isAddressResolved ? "map-marker-radius" : (hasCoords ? "crosshairs-gps" : "map-marker-alert-outline"))}
-                            size={22}
-                            color={!hasCoords && !loadingLocation ? theme.colors.danger : theme.colors.brand}
-                        />
-                    </View>
-                    <View style={styles.locationContent}>
-                        <View style={styles.locationStatusRow}>
-                            <Text style={styles.locationTypeLabel}>
-                                {loadingLocation ? 'DETECTING GPS' : (isAddressResolved ? 'RESOLVED ADDRESS' : (hasCoords ? 'GPS COORDINATES' : 'LOCATION REQUIRED'))}
-                            </Text>
-                            <View style={[
-                                styles.locationBadge,
-                                isAddressResolved
-                                    ? styles.locationBadgeSuccess
-                                    : (hasCoords ? styles.locationBadgeWarning : styles.locationBadgeDanger)
-                            ]}>
-                                <Text style={[
-                                    styles.locationBadgeText,
-                                    isAddressResolved
-                                        ? styles.locationBadgeTextSuccess
-                                        : (hasCoords ? styles.locationBadgeTextWarning : styles.locationBadgeTextDanger)
-                                ]}>
-                                    {loadingLocation ? 'SEARCHING...' : (isAddressResolved ? 'GPS RESOLVED' : (hasCoords ? 'COORDINATES ONLY' : 'TAP TO ENABLE'))}
-                                </Text>
-                            </View>
-                        </View>
-                        <Text style={[styles.locationMainText, !hasCoords && !loadingLocation && { color: theme.colors.danger }]} selectable>
-                            {displayLocation}
-                        </Text>
-                      
-                    </View>
-                </TouchableOpacity>
+                <Text style={styles.locationMainText}>Your current location and address will be captured when you start OnDuty.</Text>
             </View>
 
             {/* Trip Details Card */}

@@ -50,6 +50,27 @@ react {
     //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
     // hermesFlags = ["-O", "-output-source-map"]
 
+def hermesPackagePath = [
+    "node",
+    "-p",
+    "require.resolve('hermes-compiler/package.json', {paths: [require.resolve('react-native/package.json')]})"
+].execute(null, rootDir).text.trim()
+
+def hermesCompilerDir = new File(hermesPackagePath).parentFile
+
+def hermesOS = System.getProperty("os.name").toLowerCase()
+
+def hermesBinary = hermesOS.contains("windows")
+    ? "win64-bin/hermesc.exe"
+    : hermesOS.contains("mac")
+        ? "osx-bin/hermesc"
+        : "linux64-bin/hermesc"
+
+hermesCommand = new File(
+    hermesCompilerDir,
+    "hermesc/${hermesBinary}"
+).absolutePath
+
     /* Autolinking */
     autolinkLibrariesWithApp()
 }
@@ -86,6 +107,10 @@ def locationFastestInterval = envProperties.getProperty("LOCATION_FASTEST_INTERV
 def locationMinDistance = envProperties.getProperty("LOCATION_MIN_DISTANCE") ?: "3.0"
 def locationNotifTitle = envProperties.getProperty("LOCATION_NOTIFICATION_TITLE") ?: "OnDuty Active"
 
+// Debug ABIs. Default is x86_64 (emulator). For a physical ARM64 device build with:
+//   ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
+def debugAbis = (project.findProperty("reactNativeArchitectures") ?: "x86_64").toString().split(",").collect { it.trim() }
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -121,7 +146,7 @@ android {
         debug {
             manifestPlaceholders = [usesCleartextTraffic: "true"]
             signingConfig signingConfigs.debug
-             ndk { abiFilters "x86_64" }
+            ndk { abiFilters(*debugAbis) }
         }
         release {
             // Caution! In production, you need to generate your own keystore file.

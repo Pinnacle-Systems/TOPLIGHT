@@ -14,6 +14,7 @@ import moment from 'moment';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { showMessage } from 'react-native-flash-message';
 import { usePunchInMutation, usePunchOutMutation } from '../../store/api/attendanceApi';
+import { buildEmployeeAttendancePunchPayload } from './attendancePunchPayload';
 import { useAppTheme } from '../../theme';
 
 const formatTimeIST = (val) => {
@@ -319,15 +320,11 @@ export default function EmployeeAttendanceList({
 
         setPunchingEmployeeId(idcard);
         try {
-            const payload = {
+            const payload = buildEmployeeAttendancePunchPayload({
                 idcard,
                 compcode,
                 empname,
-                latitude: '0',
-                longitude: '0',
-                location: 'By HOD/Admin',
-                manual: true,
-            };
+            });
             const result = type === 'IN'
                 ? await punchIn(payload).unwrap()
                 : await punchOut(payload).unwrap();

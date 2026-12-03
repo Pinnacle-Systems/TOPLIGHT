@@ -18,6 +18,7 @@ import { NetworkErrorView } from './src/components/Utils/NoIntertNetPage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setClearAll } from './src/store/slices/userDetailsSlice';
 import { useDispatch } from 'react-redux';
+import { startInitialLocationPermissionFlow } from './src/components/Utils/InitialLocationPermissionGate';
 
 
 const Stack = createNativeStackNavigator();
@@ -29,6 +30,12 @@ const MainApp = () => {
     const dispatch = useDispatch();
     // We use null to represent the "loading/splashing" state
     const [isAuthenticated, setIsAuthenticated] = useState(null);
+    const [isNavigationReady, setIsNavigationReady] = useState(false);
+
+    useEffect(() => {
+        if (!isNavigationReady) return undefined;
+        return startInitialLocationPermissionFlow();
+    }, [isNavigationReady]);
 
     useEffect(() => {
         if (isAuthenticated !== true) return undefined;
@@ -54,7 +61,7 @@ const MainApp = () => {
 
         const subscription = BackHandler.addEventListener('hardwareBackPress', handleHardwareBack);
         return () => subscription.remove();
-    }, [isAuthenticated]);
+    }, [dispatch, isAuthenticated]);
     
     // UserDetails are populated inside SplashScreen from AsyncStorage
     const { isAdmin, GCOMPCODE, roleId, level } = useSelector(state => state.UserDetails);
@@ -96,7 +103,11 @@ const MainApp = () => {
                 logout: handleLogout,
             }}
         >
-            <NavigationContainer ref={NavRef} theme={theme.navigation}>
+            <NavigationContainer
+                ref={NavRef}
+                theme={theme.navigation}
+                onReady={() => setIsNavigationReady(true)}
+            >
                 <ThemeProvider theme={theme.paper}>
                     {!isAuthenticated ? (
                         <Stack.Navigator screenOptions={{ headerShown: false }}>

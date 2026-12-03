@@ -8,12 +8,16 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import java.util.Locale
@@ -214,6 +218,92 @@ class LocationTrackerModule(private val reactContext: ReactApplicationContext) :
                 promise.resolve(addressStr)
             } catch (e: Exception) {
                 promise.reject("GEOCODE_ERROR", e.message ?: "Failed to resolve address")
+            }
+        }
+    }
+
+    // Single bounded foreground acquisition; does not start the legacy service.
+    // The callback is owned by the main handler and removed after one accepted fix.
+    private var freshRequestId: String? = null
+    private var freshFinish: ((Location?, String, String) -> Unit)? = null
+
+    @ReactMethod
+    fun requestFreshOndutyLocation(requestId: String, timeoutMs: Double, maxAccuracy: Double, promise: Promise) {
+        handler.post {
+            if (freshRequestId != null) {
+                promise.reject("LOCATION_BUSY", "A location request is already active")
+                return@post
+            }
+            val client = LocationServices.getFusedLocationProviderClient(reactContext)
+            val started = SystemClock.elapsedRealtimeNanos()
+            var callback: LocationCallback? = null
+            var timer: Runnable? = null
+            val finish: (Location?, String, String) -> Unit = finish@{ location, code, message ->
+                if (freshRequestId != requestId) return@finish
+                freshRequestId = null
+                freshFinish = null
+                timer?.let { handler.removeCallbacks(it) }
+                callback?.let { client.removeLocationUpdates(it) }
+                if (location == null) {
+                    promise.reject(code, message)
+                } else {
+                    promise.resolve(Arguments.createMap().apply {
+                        putDouble("latitude", location.latitude)
+                        putDouble("longitude", location.longitude)
+                        putDouble("accuracy", location.accuracy.toDouble())
+                        putDouble("timestamp", location.time.toDouble())
+                    })
+                }
+            }
+            freshRequestId = requestId
+            freshFinish = finish
+            val listener = object : LocationCallback() {
+                override fun onLocationResult(result: LocationResult) {
+                    // Reject fixes predating this request, using the monotonic fix clock.
+                    val fix = result.locations.firstOrNull {
+                        it.elapsedRealtimeNanos >= started &&
+                        it.hasAccuracy() && it.accuracy.isFinite() &&
+                        it.accuracy >= 0 && it.accuracy.toDouble() <= maxAccuracy &&
+                        it.latitude.isFinite() && it.longitude.isFinite() &&
+                        it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 &&
+                        !(it.latitude == 0.0 && it.longitude == 0.0)
+                    }
+                    if (fix != null) finish(fix, "", "")
+                }
+            }
+            callback = listener
+            val deadline = Runnable { finish(null, "LOCATION_TIMEOUT", "No fresh accurate location within the timeout") }
+            timer = deadline
+            handler.postDelayed(deadline, timeoutMs.toLong().coerceIn(1000L, 60000L))
+            try {
+                // These are provider-internal intervals only during the bounded acquisition;
+                // there is no scheduled polling or tracking after the attempt ends.
+                val request = LocationRequest.create().apply {
+                    priority = Priority.PRIORITY_HIGH_ACCURACY
+                    interval = 1000L
+                    fastestInterval = 500L
+                    maxWaitTime = 0L
+                }
+                client.requestLocationUpdates(request, listener, Looper.getMainLooper())
+                    .addOnSuccessListener {
+                        if (freshRequestId != requestId) client.removeLocationUpdates(listener)
+                    }
+                    .addOnFailureListener { e ->
+                        finish(null, if (e is SecurityException) "PERMISSION_DENIED" else "LOCATION_ERROR",
+                            e.message ?: "Location request failed")
+                    }
+            } catch (e: Exception) {
+                finish(null, if (e is SecurityException) "PERMISSION_DENIED" else "LOCATION_ERROR",
+                    e.message ?: "Location request failed")
+            }
+        }
+    }
+
+    @ReactMethod
+    fun cancelFreshOndutyLocation(requestId: String) {
+        handler.post {
+            if (freshRequestId == requestId) {
+                freshFinish?.invoke(null, "LOCATION_CANCELLED", "Location request cancelled")
             }
         }
     }

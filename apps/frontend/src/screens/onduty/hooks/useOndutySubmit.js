@@ -6,8 +6,8 @@
  *   2. handleSubmitOUT - Checkout from OnDuty (OUT)
  *   3. handleReached   - Confirm reached office
  */
-import { useRef, useCallback } from 'react';
-import { Alert } from 'react-native';
+import { useRef, useCallback, useEffect } from 'react';
+import { Alert, AppState, Linking } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { showMessage } from 'react-native-flash-message';
 import { API_URL as BASE_URL } from '@env';
@@ -20,18 +20,17 @@ import {
     useGetInQuery,
     useGet__VechileQuery,
 } from '../../../store/api/OndutyApi';
-import { getCurrentLocationAsync } from '../../../components/Utils/CustomLocation';
+import { openDeviceLocationSettings } from '../../../components/Utils/CustomLocation';
+import { fetchFreshOndutyLocation, validateOndutyFix, locationFailure, LOCATION_ERROR, PERMISSION_ERROR } from '../../../components/Utils/OndutyLiveLocation';
 import { _FCM_SENDER } from '../../../components/Utils/FCM';
 import socket from '../../../utils/Socket';
 import { formatUserFriendlyError } from '../../../utils/userFriendlyError';
-import OndutyRTk from '../../../store/api/OndutyApi';
 import { CustomNavigation } from '../../../components/Utils/NavigationRef';
 
-const ONDUTY_API = `${BASE_URL}/onduty/requestOnduty`;
+const ONDUTY_API = `${BASE_URL.replace(/\/$/, '')}/onduty/requestOnduty`;
 
 export function useOndutySubmit({
-    onStartTracking,    // fn(userId, docId, compCode)
-    onStopTracking,     // fn()
+    setSubmissionStage,
     setIsSubmitting,    // local state setter
     setUploadProgress,  // local state setter
     refetchFCMTokens,   // { refToken, hodFCMToken }
@@ -40,6 +39,44 @@ export function useOndutySubmit({
 }) {
     const dispatch = useDispatch();
     const isSubmittingRef = useRef(false);
+    const attemptRef = useRef(null);
+    const retryRef = useRef(null);
+    const cancelLocationAttempt = useCallback(() => {
+        const attempt = attemptRef.current;
+        if (attempt && !attempt.sent) attempt.controller.abort();
+    }, []);
+
+    useEffect(() => {
+        const unsubscribe = navigation?.addListener?.('blur', cancelLocationAttempt);
+        const subscription = AppState.addEventListener('change', state => {
+            const attempt = attemptRef.current;
+            // The permission helper waits briefly for the OS dialog to return.
+            // A navigation blur/unmount still cancels this attempt. Once acquisition
+            // starts, backgrounding aborts the attempt and removes its GPS callback.
+            if (state !== 'active' && attempt && attempt.stage !== 'Checking location permission...') {
+                cancelLocationAttempt();
+            }
+        });
+        return () => {
+            unsubscribe?.();
+            subscription.remove();
+            cancelLocationAttempt();
+        };
+    }, [navigation, cancelLocationAttempt]);
+
+    const showLocationFailure = useCallback((error, photoUri) => {
+        if (error?.kind === 'cancelled' || !navigation?.isFocused?.() || AppState.currentState !== 'active') return;
+        const permission = error?.kind === 'permission' || error?.kind === 'blocked';
+        const buttons = [{ text: 'Cancel', style: 'cancel' }];
+        if (error?.kind === 'blocked') {
+            buttons.push({ text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) });
+        } else if (error?.kind === 'gps-disabled') {
+            buttons.push({ text: 'Turn On Location', onPress: () => openDeviceLocationSettings() });
+        }
+        buttons.push({ text: 'Retry', onPress: () => retryRef.current?.(photoUri) });
+        Alert.alert(permission ? 'Location Permission Required' : 'Location Required',
+            permission ? PERMISSION_ERROR : LOCATION_ERROR, buttons, { cancelable: true });
+    }, [navigation]);
 
     const UserSelect = useSelector(st => st?.UserDetails);
     const formState = useSelector(st => st?.ondutyInput);
@@ -55,55 +92,6 @@ export function useOndutySubmit({
 
     const [requestOndutyOut] = useRequestOndutyOutMutation();
     const [requestReachedOut] = useRequestReachedOutMutation();
-
-    // ── Helper: get current GPS coords ────────────────────────────────────────
-    const fetchCoords = useCallback(async () => {
-        try {
-            const coords = await getCurrentLocationAsync(6000);
-            const lat = Number(coords?.latitude) || 0;
-            const lon = Number(coords?.longitude) || 0;
-
-            if (lat !== 0 || lon !== 0) {
-                const isOsmResolved = Boolean(coords?.address && coords.address !== 'Location unavailable' && !coords.address.includes('Unknown'));
-                return {
-                    latitude: lat,
-                    longitude: lon,
-                    address: isOsmResolved ? coords.address : `Near ${lat.toFixed(4)}, ${lon.toFixed(4)}`,
-                };
-            }
-
-            // Fallback to formState coordinates if valid
-            const formLat = Number(formState.latitude) || 0;
-            const formLon = Number(formState.longitude) || 0;
-            if (formLat !== 0 || formLon !== 0) {
-                const isFormResolved = Boolean(formState.address && formState.address !== 'Location unavailable' && !formState.address.includes('Unknown') && !formState.address.startsWith('Near '));
-                return {
-                    latitude: formLat,
-                    longitude: formLon,
-                    address: isFormResolved ? formState.address : `Near ${formLat.toFixed(4)}, ${formLon.toFixed(4)}`,
-                };
-            }
-
-            return {
-                latitude: 0,
-                longitude: 0,
-                address: (formState.address && formState.address !== 'Location unavailable' && !formState.address.includes('Unknown'))
-                    ? formState.address
-                    : 'Location unavailable',
-            };
-        } catch {
-            const formLat = Number(formState.latitude) || 0;
-            const formLon = Number(formState.longitude) || 0;
-            const isFormResolved = Boolean(formState.address && formState.address !== 'Location unavailable' && !formState.address.includes('Unknown') && !formState.address.startsWith('Near '));
-            return {
-                latitude: formLat,
-                longitude: formLon,
-                address: isFormResolved
-                    ? formState.address
-                    : (formLat !== 0 || formLon !== 0 ? `Near ${formLat.toFixed(4)}, ${formLon.toFixed(4)}` : 'Location unavailable'),
-            };
-        }
-    }, [formState.latitude, formState.longitude, formState.address]);
 
     // ── Helper: refetch all and reset form ────────────────────────────────────
     const refreshAndReset = useCallback(async () => {
@@ -181,9 +169,22 @@ export function useOndutySubmit({
         isSubmittingRef.current = true;
         setIsSubmitting(true);
         setUploadProgress(0);
+        const attempt = { controller: new AbortController(), stage: '', sent: false };
+        attemptRef.current = attempt;
+        const onStage = stage => {
+            attempt.stage = stage;
+            setSubmissionStage(stage);
+        };
+        const ensureAttempt = () => {
+            if (attempt.controller.signal.aborted || !navigation?.isFocused?.() || AppState.currentState !== 'active') {
+                throw locationFailure('cancelled');
+            }
+        };
 
         try {
+            onStage('Checking active OnDuty session...');
             const activeSessionQuery = await refetchIn();
+            ensureAttempt();
             if (activeSessionQuery.error || activeSessionQuery.data?.status !== 1) {
                 showMessage({
                     message: 'Data Fetch Failed',
@@ -203,26 +204,29 @@ export function useOndutySubmit({
                 return;
             }
 
-            const coords = await fetchCoords();
-            const hasValidCoords = Boolean(coords?.latitude && coords?.longitude && !(coords.latitude === 0 && coords.longitude === 0));
-
-            if (!hasValidCoords) {
-                isSubmittingRef.current = false;
-                setIsSubmitting(false);
-                showMessage({
-                    message: 'Location Required',
-                    description: 'Cannot start OnDuty without valid GPS location. Please turn on device location.',
-                    type: 'danger',
-                    duration: 4000,
-                });
+            const latestDocQuery = await refetchDocId();
+            ensureAttempt();
+            if (latestDocQuery.error || latestDocQuery.data?.status !== 1 || !latestDocQuery.data?.data?.count) {
+                showMessage({ message: 'Data Fetch Failed', description: 'Unable to obtain the OnDuty document number.', type: 'danger' });
                 return;
             }
-
-            const latestDocQuery = await refetchDocId();
-            const latestCount = latestDocQuery?.data?.data?.count || 0;
+            const latestCount = latestDocQuery.data.data.count;
             const paddedCount = String(latestCount).padStart(6, '0');
             const finalDocId = `${UserSelect?.GCOMPCODE}/OND-${paddedCount}`;
 
+            ensureAttempt();
+            let coords;
+            try {
+                coords = await fetchFreshOndutyLocation({ signal: attempt.controller.signal, onStage });
+            } catch (error) {
+                if (!attempt.controller.signal.aborted) showLocationFailure(error, compressedPhotoUri);
+                return;
+            }
+            ensureAttempt();
+            if (!validateOndutyFix(coords)) {
+                showLocationFailure(locationFailure(), compressedPhotoUri);
+                return;
+            }
             const formData = new FormData();
 
             const effectiveHod = hod || (approvalType === 'HR' ? hr : '0');
@@ -248,10 +252,12 @@ export function useOndutySubmit({
             formData.append('inout', 'IN');
             formData.append('empname', UserSelect?.EMPNAME || 'Employee');
             formData.append('category', String(formState.category || '0'));
-            formData.append('in_location', coords.address || (hasValidCoords ? `Near ${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}` : 'Location Unavailable'));
-            formData.append('in_address', coords.address || '');
-            formData.append('in_latitude', hasValidCoords ? String(coords.latitude) : '');
-            formData.append('in_longtiude', hasValidCoords ? String(coords.longitude) : '');
+            formData.append('in_location', coords.address);
+            formData.append('in_address', coords.address);
+            formData.append('in_latitude', String(coords.latitude));
+            formData.append('in_longtiude', String(coords.longitude));
+            formData.append('location_accuracy', String(coords.accuracy));
+            formData.append('location_timestamp', String(coords.timestamp));
             formData.append('docCount', String(latestCount));
 
             const safeName = String(UserSelect?.EMPNAME || 'emp').replace(/\s/g, '_');
@@ -261,20 +267,34 @@ export function useOndutySubmit({
                 name: `${UserSelect?.GCOMPCODE}_${safeName}_onduty.jpg`,
             });
 
+            ensureAttempt();
+            if (!validateOndutyFix(coords)) {
+                showLocationFailure(locationFailure(), compressedPhotoUri);
+                return;
+            }
+            onStage('Saving Onduty...');
             setUploadProgress(30);
-
-            const response = await fetch(ONDUTY_API, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'multipart/form-data',
-                    'compcode': UserSelect?.GCOMPCODE,
-                    'Idcard': UserSelect?.UserId,
-                },
-                body: formData,
-            });
-
-            setUploadProgress(70);
-            const data = await response.json();
+            attempt.sent = true;
+            const saveController = new AbortController();
+            const saveTimeout = setTimeout(() => saveController.abort(), 60000);
+            let data;
+            try {
+                const response = await fetch(ONDUTY_API, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'multipart/form-data',
+                        'compcode': UserSelect?.GCOMPCODE,
+                        'Idcard': UserSelect?.UserId,
+                    },
+                    body: formData,
+                    signal: saveController.signal,
+                });
+                setUploadProgress(70);
+                data = await response.json();
+                if (response.status >= 500) throw new Error(data?.message || 'Server error');
+            } finally {
+                clearTimeout(saveTimeout);
+            }
             setUploadProgress(90);
 
             if (data?.status === 1) {
@@ -298,7 +318,7 @@ export function useOndutySubmit({
                     },
                 });
 
-                await onStartTracking?.(UserSelect?.UserId, finalDocId, UserSelect?.GCOMPCODE);
+                setCompressedPhoto(null);
 
                 if (refetchFCMTokens?.refToken) {
                     const senderToken = refetchFCMTokens.refToken;
@@ -315,6 +335,8 @@ export function useOndutySubmit({
 
                 await refreshAndReset();
 
+            } else if (data?.message === LOCATION_ERROR) {
+                showLocationFailure(locationFailure(), compressedPhotoUri);
             } else if (data?.message?.includes('active on-duty session')) {
                 Alert.alert(
                     'Active Session Found',
@@ -339,16 +361,31 @@ export function useOndutySubmit({
             }
 
         } catch (e) {
-            dispatch(OndutyRTk.util.resetApiState());
-            const friendly = formatUserFriendlyError(e, 'Submission failed. Please check network connection and try again.');
-            showMessage({ message: 'Submission Failed', description: friendly, type: 'danger', duration: 4500 });
+            if (e?.kind === 'cancelled' || attempt.controller.signal.aborted) return;
+            if (attempt.sent) {
+                // An HTTP failure does not prove the server failed to save. Reconcile
+                // before offering another punch; every subsequent punch also checks getIn.
+                const current = await refetchIn().catch(() => null);
+                if (current?.data?.status === 1 && current.data.data?.docid && current.data.data?.inout === 'IN') {
+                    Alert.alert('Active OnDuty Found', 'Your active session is being loaded. Verify its status before submitting again.');
+                    return;
+                }
+                Alert.alert('OnDuty status uncertain', current?.data?.status === 1
+                    ? 'No active OnDuty was returned. Check the status before submitting again.'
+                    : 'Unable to verify the OnDuty save. Check your connection and active session before retrying.');
+            } else {
+                const friendly = formatUserFriendlyError(e, 'Submission failed. Please check network connection and try again.');
+                showMessage({ message: 'Submission Failed', description: friendly, type: 'danger', duration: 4500 });
+            }
         } finally {
+            if (attemptRef.current === attempt) attemptRef.current = null;
             isSubmittingRef.current = false;
             setIsSubmitting(false);
-            setCompressedPhoto(null);
+            setSubmissionStage('');
             setUploadProgress(0);
         }
-    }, [formState, UserSelect, fetchCoords, refetchDocId, refetchIn, refreshAndReset, onStartTracking, refetchFCMTokens, dispatch, setIsSubmitting, setUploadProgress]);
+    }, [formState, UserSelect, refetchDocId, refetchIn, refreshAndReset, refetchFCMTokens, setIsSubmitting, setUploadProgress, setCompressedPhoto, setSubmissionStage, navigation, showLocationFailure]);
+    retryRef.current = handleSubmitIN;
 
     // ── Submit OUT ─────────────────────────────────────────────────────────────
     const handleSubmitOUT = useCallback(async ({
@@ -357,19 +394,16 @@ export function useOndutySubmit({
         overrideDocId,
         endKm,
     } = {}) => {
+        if (isSubmittingRef.current) return;
+        isSubmittingRef.current = true;
         setIsSubmitting(true);
+        setSubmissionStage('Saving OnDuty OUT...');
         try {
-            const coords = await fetchCoords();
             const targetDocId = overrideDocId || docId;
             const hasKmEnabled = Boolean(formState.isKmEntryEnabled);
-            const hasValidCoords = Boolean(coords?.latitude && coords?.longitude && !(coords.latitude === 0 && coords.longitude === 0));
 
             const response = await requestOndutyOut({
                 docid: targetDocId,
-                out_latitude: hasValidCoords ? String(coords.latitude) : null,
-                out_longtiude: hasValidCoords ? String(coords.longitude) : null,
-                out_location: hasValidCoords ? coords.address : null,
-                out_address: hasValidCoords ? coords.address : null,
                 end_km: hasKmEnabled ? (endKm || formState.end_km || '0') : '0',
                 inout: 'OUT',
                 to_onduty: toOnduty,
@@ -378,7 +412,6 @@ export function useOndutySubmit({
             if (response?.status === 1) {
                 showMessage({ message: 'Checked Out ✓', description: 'OnDuty OUT recorded.', type: 'success' });
 
-                await onStopTracking?.();
 
                 if (refetchFCMTokens?.refToken) {
                     const senderToken = refetchFCMTokens.refToken;
@@ -402,35 +435,31 @@ export function useOndutySubmit({
             const friendly = formatUserFriendlyError(e, 'Checkout failed. Please try again.');
             showMessage({ message: 'Checkout Failed', description: friendly, type: 'danger', duration: 4500 });
         } finally {
+            isSubmittingRef.current = false;
             setIsSubmitting(false);
+            setSubmissionStage('');
         }
-    }, [fetchCoords, formState.isKmEntryEnabled, formState.end_km, requestOndutyOut, onStopTracking, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting]);
+    }, [formState.isKmEntryEnabled, formState.end_km, requestOndutyOut, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting, setSubmissionStage]);
 
     // ── Confirm Reached ────────────────────────────────────────────────────────
     const handleReached = useCallback(async ({ docId, vehicleNo, reachedKm } = {}) => {
+        if (isSubmittingRef.current) return;
+        isSubmittingRef.current = true;
         setIsSubmitting(true);
+        setSubmissionStage('Confirming Reached...');
         try {
-            const coords = await fetchCoords();
             const hasKmEnabled = Boolean(formState.isKmEntryEnabled);
-            const hasValidCoords = Boolean(coords?.latitude && coords?.longitude && !(coords.latitude === 0 && coords.longitude === 0));
 
             const response = await requestReachedOut({
                 docid: docId,
                 end_km: hasKmEnabled ? (reachedKm || formState.reached_km || '0') : '0',
                 Evechilekm: hasKmEnabled ? (reachedKm || formState.reached_km || '0') : '0',
                 VEHICLENO: hasKmEnabled ? (vehicleNo || formState.vechileno || '') : '',
-                ...(hasValidCoords ? {
-                    out_latitude: String(coords.latitude),
-                    out_longtiude: String(coords.longitude),
-                    out_location: coords.address,
-                    out_address: coords.address,
-                } : {}),
             }).unwrap();
 
             if (response?.status === 1) {
                 showMessage({ message: 'Trip Complete ✓', description: 'Reached office confirmed.', type: 'success' });
 
-                await onStopTracking?.();
 
                 if (refetchFCMTokens?.refToken) {
                     const senderToken = refetchFCMTokens.refToken;
@@ -465,9 +494,11 @@ export function useOndutySubmit({
             const friendly = formatUserFriendlyError(e, 'Confirmation failed. Please try again.');
             showMessage({ message: 'Failed', description: friendly, type: 'danger', duration: 4500 });
         } finally {
+            isSubmittingRef.current = false;
             setIsSubmitting(false);
+            setSubmissionStage('');
         }
-    }, [fetchCoords, requestReachedOut, formState.isKmEntryEnabled, formState.reached_km, formState.vechileno, onStopTracking, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting, navigation]);
+    }, [requestReachedOut, formState.isKmEntryEnabled, formState.reached_km, formState.vechileno, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting, setSubmissionStage, navigation]);
 
-    return { handleSubmitIN, handleSubmitOUT, handleReached };
+    return { handleSubmitIN, handleSubmitOUT, handleReached, cancelLocationAttempt };
 }
