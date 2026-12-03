@@ -90,7 +90,7 @@ jobs:
             done
             unset key value env_file
 
-            CI=true pnpm install --filter hindiformat --prod --frozen-lockfile
+            CI=true pnpm install --filter backend --prod --frozen-lockfile
 
             cd apps/backend
             pnpm exec prisma generate --schema prisma/schema.prisma
