@@ -922,21 +922,29 @@ async function getPermittedTrackingUsers(access) {
   });
   const trackersByUser = new Map(trackers.map(tracker => [tracker.userId, tracker]));
 
-  // Verify active onduty sessions (inOut === 'IN') so isLive reflects active live onduty
+  // OnDuty is the source of truth for whether an employee is currently live.
+  // Tracker rows are retained as optional metadata only; periodic tracking is
+  // not required for an active OnDuty employee to appear in the roster.
   const activeSessions = await prisma_Connector.onduty.findMany({
     where: {
       compCode: access.COMPCODE,
-      userId: { in: access.allowedUserIds },
+      idCard: { in: access.allowedUserIds },
       inOut: 'IN',
     },
-    select: { userId: true, docId: true },
+    orderBy: { createdAt: 'desc' },
+    select: { idCard: true, docId: true },
   });
-  const activeDocByUser = new Map(activeSessions.map(s => [s.userId, s.docId]));
+  const activeDocByUser = new Map();
+  for (const session of activeSessions) {
+    if (!activeDocByUser.has(session.idCard)) {
+      activeDocByUser.set(session.idCard, session.docId);
+    }
+  }
 
   return access.allowedUsers.map(user => {
     const tracker = trackersByUser.get(user.idCard);
     const activeDocId = activeDocByUser.get(user.idCard);
-    const isLive = Boolean(tracker?.isLive && activeDocId && tracker.docId === activeDocId);
+    const isLive = Boolean(activeDocId);
     return {
       ...(tracker || {}),
       userId: user.idCard,
@@ -945,8 +953,8 @@ async function getPermittedTrackingUsers(access) {
       empName: tracker?.empName || user.userName || user.idCard,
       empname: tracker?.empName || user.userName || user.idCard,
       isLive,
-      docid: isLive ? (tracker?.docId || activeDocId) : null,
-      docId: isLive ? (tracker?.docId || activeDocId) : null,
+      docid: isLive ? activeDocId : null,
+      docId: isLive ? activeDocId : null,
     };
   });
 }
@@ -994,21 +1002,18 @@ export async function get_live_location(req, res) {
       return res.status(403).json({ status: 0, message: 'You cannot view this employee location.' });
     }
 
-    const tracker = await prisma_Connector.trackers.findFirst({
-      where: { compCode: access.COMPCODE, userId: userId },
-    });
     const activeOnduty = await prisma_Connector.onduty.findFirst({
-      where: { compCode: access.COMPCODE, userId: userId, inOut: 'IN' },
+      where: { compCode: access.COMPCODE, idCard: userId, inOut: 'IN' },
       orderBy: { createdAt: 'desc' },
     });
-    const isLive = Boolean(tracker?.isLive && activeOnduty && tracker.docId === activeOnduty.docId);
 
-    // Strictly enforce: only live duty records show in get_live_location
-    if (!isLive) {
+    // Punched-out employees have no active session and must not expose a live
+    // location, regardless of any stale tracker or location rows.
+    if (!activeOnduty) {
       return res.json([]);
     }
 
-    const currentDocId = tracker?.docId || activeOnduty?.docId;
+    const currentDocId = activeOnduty.docId;
 
     let latestLocation = null;
     if (currentDocId) {
@@ -1018,19 +1023,39 @@ export async function get_live_location(req, res) {
       });
     }
 
-    // Never substitute another trip or the departure fix for live tracking.
-    if (!latestLocation || !validStoredCoordinatePair(latestLocation.latitude, latestLocation.longitude)) return res.json([]);
+    const hasStoredLocation = Boolean(
+      latestLocation &&
+      latestLocation.docId === currentDocId &&
+      validStoredCoordinatePair(latestLocation.latitude, latestLocation.longitude)
+    );
+    const locationSource = hasStoredLocation
+      ? latestLocation
+      : {
+          id: activeOnduty.id,
+          userId: activeOnduty.idCard,
+          compCode: activeOnduty.compCode,
+          latitude: activeOnduty.inLatitude,
+          longitude: activeOnduty.inLongtiude,
+          docId: activeOnduty.docId,
+          address: activeOnduty.inAddress || activeOnduty.inLocation,
+          createdAt: activeOnduty.createdAt,
+          timeStamp: activeOnduty.createdAt?.getTime?.(),
+        };
 
-    const numLat = Number(latestLocation.latitude);
-    const numLon = Number(latestLocation.longitude);
+    // No periodic tracking is required. If no stored point exists, use the
+    // coordinates captured when the active OnDuty session was punched in.
+    if (!validStoredCoordinatePair(locationSource.latitude, locationSource.longitude)) return res.json([]);
+
+    const numLat = Number(locationSource.latitude);
+    const numLon = Number(locationSource.longitude);
 
     // Ensure live location always provides a human-readable converted address
-    let liveAddress = latestLocation.address || latestLocation.locationName || latestLocation.location || null;
+    let liveAddress = locationSource.address || locationSource.locationName || locationSource.location || null;
     if (!liveAddress || liveAddress.startsWith('Near ') || liveAddress.includes('Unknown') || liveAddress === 'Location unavailable' || liveAddress === 'GPS coordinates ready') {
       const resolved = await getAddressFromCoords(numLat, numLon);
       if (resolved && !resolved.startsWith('Near ')) {
         liveAddress = resolved;
-        if (typeof latestLocation.id === 'number') {
+        if (hasStoredLocation && typeof latestLocation.id === 'number') {
           prisma_Connector.location.update({
             where: { id: latestLocation.id },
             data: { address: resolved },
@@ -1039,21 +1064,21 @@ export async function get_live_location(req, res) {
       }
     }
 
-    const timestampNum = latestLocation.timeStamp != null
-      ? Number(latestLocation.timeStamp)
-      : (latestLocation.timestamp != null ? Number(latestLocation.timestamp) : new Date(latestLocation.createdAt).getTime());
+    const timestampNum = locationSource.timeStamp != null
+      ? Number(locationSource.timeStamp)
+      : (locationSource.timestamp != null ? Number(locationSource.timestamp) : new Date(locationSource.createdAt).getTime());
 
     return res.json([{
-      id: latestLocation.id,
-      userId: latestLocation.userId,
-      compCode: latestLocation.compCode,
+      id: locationSource.id,
+      userId: locationSource.userId,
+      compCode: locationSource.compCode,
       latitude: numLat,
       longitude: numLon,
-      docId: latestLocation.docId,
+      docId: locationSource.docId,
       isLive: true,
       address: liveAddress || `Near ${numLat.toFixed(4)}, ${numLon.toFixed(4)}`,
       locationName: liveAddress || `Near ${numLat.toFixed(4)}, ${numLon.toFixed(4)}`,
-      createdAt: latestLocation.createdAt,
+      createdAt: locationSource.createdAt,
       timestamp: timestampNum,
       timeStamp: timestampNum,
     }]);
@@ -1194,7 +1219,7 @@ export async function get_history_location(req, res) {
     const tripDatesRows = await prisma_Connector.onduty.findMany({
       where: {
         compCode: access.COMPCODE,
-        userId: { in: allowedIds },
+        idCard: { in: allowedIds },
       },
       select: { docDate: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
@@ -1240,7 +1265,7 @@ export async function get_history_location(req, res) {
     const ondutyTrips = await prisma_Connector.onduty.findMany({
       where: {
         compCode: access.COMPCODE,
-        userId: { in: allowedIds },
+        idCard: { in: allowedIds },
         OR: [
           { docDate: { gte: startOfDay, lte: endOfDay } },
           { createdAt: { gte: startOfDay, lte: endOfDay } },
@@ -1264,7 +1289,7 @@ export async function get_history_location(req, res) {
           groupedData[docId].push({
             id: `onduty-in-${docId}`,
             docId,
-            userId: trip.userId,
+            userId: trip.idCard,
             compCode: trip.compCode,
             latitude: Number(trip.inLatitude),
             longitude: Number(trip.inLongtiude),
@@ -1282,7 +1307,7 @@ export async function get_history_location(req, res) {
           groupedData[docId].push({
             id: `onduty-out-${docId}`,
             docId,
-            userId: trip.userId,
+            userId: trip.idCard,
             compCode: trip.compCode,
             latitude: Number(trip.outLatitude),
             longitude: Number(trip.outLongtiude),
