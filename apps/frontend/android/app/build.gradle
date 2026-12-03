@@ -50,6 +50,27 @@ react {
     //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
     // hermesFlags = ["-O", "-output-source-map"]
 
+def hermesPackagePath = [
+    "node",
+    "-p",
+    "require.resolve('hermes-compiler/package.json', {paths: [require.resolve('react-native/package.json')]})"
+].execute(null, rootDir).text.trim()
+
+def hermesCompilerDir = new File(hermesPackagePath).parentFile
+
+def hermesOS = System.getProperty("os.name").toLowerCase()
+
+def hermesBinary = hermesOS.contains("windows")
+    ? "win64-bin/hermesc.exe"
+    : hermesOS.contains("mac")
+        ? "osx-bin/hermesc"
+        : "linux64-bin/hermesc"
+
+hermesCommand = new File(
+    hermesCompilerDir,
+    "hermesc/${hermesBinary}"
+).absolutePath
+
     /* Autolinking */
     autolinkLibrariesWithApp()
 }

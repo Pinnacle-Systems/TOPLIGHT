@@ -25,6 +25,7 @@ import { useGetEmployeeIdsWithAttQuery } from '../../store/api/userApi';
 import EmployeeAttendanceList from './EmployeeAttendanceList';
 import { useAppTheme } from '../../theme';
 import { buildSelfAttendancePunchPayload } from './attendancePunchPayload';
+import { getAttendancePunchErrorMessage } from './attendancePunchError';
 
 const { width } = Dimensions.get('window');
 const formatTime = (t) => t || '--:--';
@@ -98,7 +99,7 @@ export default function AttendanceScreen() {
             console.log('[Attendance punch ERROR]', JSON.stringify(err));
             showMessage({
                 message: 'Error',
-                description: err?.message || 'Could not record punch.',
+                description: getAttendancePunchErrorMessage(err, __DEV__),
                 type: 'danger',
             });
         } finally {

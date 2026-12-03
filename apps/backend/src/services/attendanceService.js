@@ -184,6 +184,8 @@ async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, attti
 export async function punchIn(req, res) {
   const { empname } = req.body || {};
   let connection;
+  let stage = "resolve-target";
+  let targetTable = null;
 
   try {
     const target = await resolvePunchTarget(req, res);
@@ -191,13 +193,16 @@ export async function punchIn(req, res) {
     console.log("punchIn target:", target);
     if (!target) return;
     const { COMPCODE, Idcard, isDelegatedPunch } = target;
+    targetTable = `${COMPCODE}ATT`;
     const sourceMarker = getAttendanceSourceMarker({
       delegated: isDelegatedPunch,
       manual: req.body?.manual,
     });
+    stage = "connect";
     connection = await getConnection();
 
     // 1. Check last punch â€” must be INOUT=0 (OUT) or no row at all to allow IN
+    stage = "read-last-punch";
     const lastPunch = await getLastPunchToday(connection, COMPCODE, Idcard);
 
 
@@ -216,6 +221,7 @@ export async function punchIn(req, res) {
     const istFormatted = formatDateToOracle(now) || "";
     const inTime = istFormatted.split(" ")[1];
 
+    stage = "insert-punch";
     const { result, UNQID } = await insertPunchRow(connection, {
       COMPCODE,
       Idcard,
@@ -230,6 +236,7 @@ export async function punchIn(req, res) {
       return res.status(500).json({ status: 0, message: "Oracle insert failed." });
     }
 
+    stage = "commit";
     await connection.commit();
 
     return res.status(201).json({
@@ -244,7 +251,11 @@ export async function punchIn(req, res) {
     });
 
   } catch (err) {
-    logServiceError("AttendanceService:punchIn", err, req);
+    logServiceError(
+      `AttendanceService:punchIn stage=${stage} table=${JSON.stringify(targetTable)}`,
+      err,
+      req,
+    );
     try { await connection?.rollback(); } catch (_) { }
     return res.status(500).json({
       status: 0,
