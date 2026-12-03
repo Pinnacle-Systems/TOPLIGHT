@@ -50,7 +50,7 @@ export default function OndutyActiveTrip({
                 <View style={styles.heroTop}>
                     <View style={styles.liveBadge}>
                         <Animated.View style={[styles.pulseDot, { transform: [{ scale: pulseAnim }] }]} />
-                        <Text style={styles.liveText}>LIVE TRACKING ACTIVE</Text>
+                        <Text style={styles.liveText}>ONDUTY ACTIVE</Text>
                     </View>
                     <View style={styles.heroIconBox}>
                         <MaterialCommunityIcons name="navigation-variant" size={24} color={theme.colors.brand} />
@@ -59,7 +59,7 @@ export default function OndutyActiveTrip({
 
                 <Text style={styles.heroTitle}>Active OnDuty Session</Text>
                 <Text style={styles.heroSubtitle}>
-                    Continuous location is actively tracking in the background.
+                    Location is captured when OnDuty starts; continuous tracking is not required.
                 </Text>
             </View>
 
@@ -81,13 +81,7 @@ export default function OndutyActiveTrip({
                 <View style={styles.infoRow}>
                     <Text style={styles.infoLabel}>DEPARTURE LOCATION</Text>
                     <Text style={styles.infoValue}>
-                        {(!tripData?.in_location || tripData.in_location === 'Location unavailable') && tripData?.in_latitude && Number(tripData.in_latitude) !== 0
-                            ? `Near ${Number(tripData.in_latitude).toFixed(4)}, ${Number(tripData.in_longtiude).toFixed(4)}`
-                            : (tripData?.in_location && tripData.in_location !== 'Location unavailable'
-                                ? tripData.in_location
-                                : (tripData?.in_latitude && Number(tripData.in_latitude) !== 0
-                                    ? `Near ${Number(tripData.in_latitude).toFixed(4)}, ${Number(tripData.in_longtiude).toFixed(4)}`
-                                    : 'Location Unavailable'))}
+                        {tripData?.in_address || tripData?.in_location || 'Location not recorded'}
                     </Text>
                 </View>
 

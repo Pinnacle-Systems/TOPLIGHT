@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     View,
     Text,
@@ -6,10 +6,6 @@ import {
     ScrollView,
     ActivityIndicator,
     TouchableOpacity,
-    Alert,
-    Platform,
-    Linking,
-    AppState,
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigation } from '@react-navigation/native';
@@ -30,23 +26,15 @@ import {
 import { useGet_refresh_tokenQuery, useGet_hod_tokenQuery } from '../../store/api/userApi';
 import {
     setOndutyField,
-    setOndutyLocation,
     setOndutyDocId,
     setKmEntryEnabled,
 } from '../../store/slices/ondutyInputSlice';
 
 // Utilities
-import {
-    getCurrentLocationAsync,
-    requestLocationPermission,
-    openDeviceLocationSettings,
-} from '../../components/Utils/CustomLocation';
-import { CustomNavigation } from '../../components/Utils/NavigationRef';
 import { getKmEntrySetting } from '../../utils/kmSettings';
 import socket from '../../utils/Socket';
 
 // Custom Hooks
-import { useLocationTracker } from './hooks/useLocationTracker';
 import { useOndutySubmit } from './hooks/useOndutySubmit';
 
 // Components
@@ -85,7 +73,7 @@ export default function OndutyScreen() {
     const [isEndKmModalOpen, setIsEndKmModalOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
-    const [loadingLocation, setLoadingLocation] = useState(false);
+    const [submissionStage, setSubmissionStage] = useState('');
     const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
 
     // Queries
@@ -155,16 +143,9 @@ export default function OndutyScreen() {
         params: { hod: hr },
     }, { skip: !shouldFetchHr });
 
-    // Location Tracker Hook (persistent background service)
-    const { startTracking, stopTracking } = useLocationTracker({
-        autoRestartOnMount: true,
-        onError: (err) => console.warn('[LocationTracker Error]', err),
-    });
-
     // Onduty Submit Hook
-    const { handleSubmitIN, handleSubmitOUT, handleReached } = useOndutySubmit({
-        onStartTracking: startTracking,
-        onStopTracking: stopTracking,
+    const { handleSubmitIN, handleSubmitOUT, handleReached, cancelLocationAttempt } = useOndutySubmit({
+        setSubmissionStage,
         setIsSubmitting,
         setCompressedPhoto,
         setUploadProgress,
@@ -217,162 +198,6 @@ export default function OndutyScreen() {
             }
         }
     }, [allVehicles, dispatch]);
-
-    const isAlertShowingRef = useRef(false);
-    const isCheckingLocationRef = useRef(false);
-
-    // ── Helper to navigate back to Home screen on cancel ─────────────────────────
-    const goBackToHome = useCallback(() => {
-        isAlertShowingRef.current = false;
-        try {
-            navigation.navigate('HOME');
-        } catch {
-            try {
-                CustomNavigation('HOME');
-            } catch {
-                if (navigation.canGoBack()) {
-                    navigation.goBack();
-                }
-            }
-        }
-    }, [navigation]);
-
-    // ── Show Location Required Alert (Forces enable; on cancel -> Home) ─────────
-    const showLocationRequiredAlert = useCallback((title, message, isPermission = false) => {
-        if (isAlertShowingRef.current) return;
-        isAlertShowingRef.current = true;
-
-        Alert.alert(
-            title,
-            message,
-            [
-                {
-                    text: 'Cancel',
-                    style: 'cancel',
-                    onPress: () => {
-                        goBackToHome();
-                    },
-                },
-                {
-                    text: isPermission ? 'Open Settings' : 'Turn On Location',
-                    onPress: async () => {
-                        isAlertShowingRef.current = false;
-                        if (isPermission) {
-                            try {
-                                await Linking.openSettings();
-                            } catch {
-                                await openDeviceLocationSettings();
-                            }
-                        } else {
-                            await openDeviceLocationSettings();
-                        }
-                    },
-                },
-            ],
-            {
-                cancelable: true,
-                onDismiss: () => {
-                    goBackToHome();
-                },
-            }
-        );
-    }, [goBackToHome]);
-
-    // ── Force Check & Request Location ──────────────────────────────────────────
-    const checkAndForceEnableLocation = useCallback(async () => {
-        if (isCheckingLocationRef.current) return false;
-        isCheckingLocationRef.current = true;
-        setLoadingLocation(true);
-
-        try {
-            // 1. Check & Request Permissions
-            const hasPermission = await requestLocationPermission();
-            if (!hasPermission) {
-                setLoadingLocation(false);
-                isCheckingLocationRef.current = false;
-                showLocationRequiredAlert(
-                    'Location Permission Required',
-                    'OnDuty trips require location permission to track your travel. Please grant permission in settings to proceed.',
-                    true
-                );
-                return false;
-            }
-
-            // 2. Fetch coordinates (triggers Google Play Services location dialog if GPS is off)
-            const coords = await getCurrentLocationAsync(10000);
-            const lat = Number(coords?.latitude) || 0;
-            const lon = Number(coords?.longitude) || 0;
-            const hasCoords = lat !== 0 || lon !== 0;
-
-            if (!hasCoords || coords?.address === 'Location unavailable' || coords?.address === 'Location permission not granted') {
-                setLoadingLocation(false);
-                isCheckingLocationRef.current = false;
-                const isPerm = coords?.permissionDenied || false;
-                showLocationRequiredAlert(
-                    isPerm ? 'Location Permission Required' : 'Location Required',
-                    isPerm
-                        ? 'OnDuty requires location permission to track your trip. Please enable permission in settings.'
-                        : 'Device location (GPS) is turned off or unavailable. OnDuty requires location to be enabled to start your trip. Please turn on location.',
-                    isPerm
-                );
-                return false;
-            }
-
-            // 3. Valid coordinates obtained!
-            let resolvedAddress = 'Location unavailable';
-            if (coords?.address && coords.address !== 'Location unavailable' && !coords.address.includes('Unknown')) {
-                resolvedAddress = coords.address;
-            } else if (hasCoords) {
-                resolvedAddress = `Near ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-            }
-
-            dispatch(setOndutyLocation({
-                latitude: lat,
-                longitude: lon,
-                address: resolvedAddress,
-            }));
-            isAlertShowingRef.current = false;
-            return true;
-        } catch (err) {
-            console.log('[OndutyScreen] Location fetch error:', err?.message);
-            showLocationRequiredAlert(
-                'Location Required',
-                'Unable to detect your location. Please ensure GPS / Location is turned on to proceed.',
-                false
-            );
-            return false;
-        } finally {
-            setLoadingLocation(false);
-            isCheckingLocationRef.current = false;
-        }
-    }, [dispatch, showLocationRequiredAlert]);
-
-    // ── Check on initial mount for new entry ────────────────────────────────────
-    useEffect(() => {
-        if (loadingIn) return;
-        // Only run for new entry form (no active or reached trip)
-        if (!data_IN?.data?.docid && !reachedData?.data?.docid) {
-            checkAndForceEnableLocation();
-        }
-    }, [loadingIn, data_IN?.data?.docid, reachedData?.data?.docid, checkAndForceEnableLocation]);
-
-    // ── AppState Listener: Re-verify when user returns from Settings ────────────
-    useEffect(() => {
-        const subscription = AppState.addEventListener('change', nextAppState => {
-            if (nextAppState === 'active') {
-                if (!data_IN?.data?.docid && !reachedData?.data?.docid) {
-                    const numLat = Number(formState.latitude) || 0;
-                    const numLon = Number(formState.longitude) || 0;
-                    if (numLat === 0 && numLon === 0) {
-                        checkAndForceEnableLocation();
-                    }
-                }
-            }
-        });
-        return () => {
-            subscription.remove();
-        };
-    }, [checkAndForceEnableLocation, data_IN, reachedData, formState.latitude, formState.longitude]);
 
     // ── Socket Approval Notification ───────────────────────────────────────────
     useEffect(() => {
@@ -455,20 +280,6 @@ export default function OndutyScreen() {
     };
 
     const handleStartOnduty = async () => {
-        const numLat = Number(formState.latitude) || 0;
-        const numLon = Number(formState.longitude) || 0;
-        const hasValidLocation = (numLat !== 0 || numLon !== 0) &&
-            formState.address &&
-            formState.address !== 'Location unavailable' &&
-            formState.address !== 'Location Unavailable';
-
-        if (!hasValidLocation) {
-            const isOk = await checkAndForceEnableLocation();
-            if (!isOk) {
-                return;
-            }
-        }
-
         if (formState.isKmEntryEnabled) {
             const hasVehicle = Boolean(formState.vechileno);
             const hasStartKm = Boolean(formState.start_km && String(formState.start_km).trim() !== '');
@@ -496,7 +307,12 @@ export default function OndutyScreen() {
                         <ActivityIndicator size="large" color={theme.colors.brand} />
                     </View>
                     <Text style={styles.loadingTitle}>Submitting OnDuty</Text>
-                    <Text style={styles.loadingSubtitle}>Syncing trip details and initializing background GPS tracking...</Text>
+                    <Text style={styles.loadingSubtitle}>{submissionStage || 'Syncing trip details...'}</Text>
+                    {['Fetching location...', 'Resolving address...', 'Checking location permission...', 'Checking device location...'].includes(submissionStage) && (
+                        <TouchableOpacity style={styles.retryBtn} onPress={cancelLocationAttempt}>
+                            <Text style={styles.retryBtnText}>Cancel</Text>
+                        </TouchableOpacity>
+                    )}
                     <View style={styles.progressBarBackground}>
                         <View style={[styles.progressBarFill, { width: `${Math.max(uploadProgress, 15)}%` }]} />
                     </View>
@@ -580,12 +396,6 @@ export default function OndutyScreen() {
                             setCategoryDropdownOpen={setCategoryDropdownOpen}
                             othersText={formState.others}
                             onChangeOthers={onChangeOthers}
-                            // Location Props
-                            locationAddress={formState.address}
-                            latitude={formState.latitude}
-                            longitude={formState.longitude}
-                            loadingLocation={loadingLocation}
-                            onRefreshLocation={checkAndForceEnableLocation}
                             // KM Entry Props (Conditional)
                             isKmEntryEnabled={formState.isKmEntryEnabled}
                             vehicleOptions={formState.category_vechileno}

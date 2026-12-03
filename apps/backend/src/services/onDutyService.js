@@ -8,6 +8,7 @@ import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { compressedFilePaths, jsonFilePaths } from "../utils/paths.js";
 import { mapOnduty, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
 import { logServiceError } from "../utils/logger.js";
+import { validateOndutyInLocation, ONDUTY_LOCATION_ERROR } from "./ondutyLocationValidation.js";
 
 import { promises as fsp } from 'fs';
 import fetch from "node-fetch";
@@ -556,12 +557,19 @@ export async function requestOnduty(req, res) {
   let isNewPrismaRow = false;
 
   try {
-    const { category, create, docid, docCount, Isgo_onduty } = req.body;
+    const { category, create, docid, docCount, Isgo_onduty } = req.body || {};
 
     // 1. Validate
     if (!category || !create) {
       cleanupFile();
       return res.status(400).json({ status: 0, message: 'Category and create fields are required.' });
+    }
+
+    // Reject missing, stale, inaccurate or unresolved location before any DB write.
+    const location = validateOndutyInLocation(req.body);
+    if (!location) {
+      cleanupFile();
+      return res.status(400).json({ status: 0, message: ONDUTY_LOCATION_ERROR });
     }
 
     const approvalType = String(req.body.approval || 'HOD').toUpperCase();
@@ -614,51 +622,16 @@ export async function requestOnduty(req, res) {
 
     const in_time = formatDateToOracle(new Date()).split(' ')[1];
 
-    // Auto-fetch backend location
-    let numInLat = Number(req.body.in_latitude);
-    let numInLon = Number(req.body.in_longtiude);
-    let hasValidInCoords = Boolean(numInLat && numInLon && !(numInLat === 0 && numInLon === 0));
-
-    // Fallback: check recent tracked location in prisma.location if frontend didn't supply valid coordinates
-    if (!hasValidInCoords) {
-      try {
-        const lastTrack = await prisma_Connector.location.findFirst({
-          where: { userId: String(req.headers.idcard || req.body.idcard), compCode: COMPCODE },
-          orderBy: { id: 'desc' },
-        });
-        if (lastTrack && lastTrack.latitude && lastTrack.longitude && Number(lastTrack.latitude) !== 0) {
-          req.body.in_latitude = String(lastTrack.latitude);
-          req.body.in_longtiude = String(lastTrack.longitude);
-          numInLat = Number(lastTrack.latitude);
-          numInLon = Number(lastTrack.longitude);
-          hasValidInCoords = true;
-          if (lastTrack.address) {
-            req.body.in_location = lastTrack.address;
-          }
-        }
-      } catch (trackErr) {
-        logServiceError('OnDutyService:requestOnduty', trackErr, req);
-        console.warn('[requestOnduty] Fallback tracking lookup error:', trackErr);
-      }
-    }
-
-    if (hasValidInCoords) {
-      const resolvedInAddr = await getAddressFromCoords(req.body.in_latitude, req.body.in_longtiude);
-      req.body.in_address = req.body.in_address || req.body.inAddress || resolvedInAddr;
-      if (!req.body.in_location || req.body.in_location.includes('Unknown') || req.body.in_location === 'Location unavailable' || req.body.in_location === 'Location retrieved on submission' || req.body.in_location === 'GPS coordinates ready') {
-        req.body.in_location = resolvedInAddr || `Near ${numInLat.toFixed(4)}, ${numInLon.toFixed(4)}`;
-      }
-    } else {
-      req.body.in_latitude = null;
-      req.body.in_longtiude = null;
-      req.body.in_address = null;
-    }
-
-    if (!req.body.in_location || req.body.in_location.includes('Unknown') || req.body.in_location === 'Location retrieved on submission' || req.body.in_location === 'GPS coordinates ready' || req.body.in_location === 'Location unavailable') {
-      req.body.in_location = hasValidInCoords ? `Near ${numInLat.toFixed(4)}, ${numInLon.toFixed(4)}` : 'Location unavailable';
-    }
-
-    const prismaData = buildPrismaData(req.body, photoname, in_time);
+    // Never resolve location again or substitute coordinates from previous trips.
+    // The validated fix overrides both payload naming conventions in the mapper.
+    const prismaData = {
+      ...buildPrismaData(req.body, photoname, in_time),
+      ...location,
+      outLocation: null,
+      outAddress: null,
+      outLatitude: null,
+      outLongtiude: null,
+    };
 
     // Defensive FK check: verify userId exists in MySQL User table to prevent P2003
     if (prismaData.userId) {
