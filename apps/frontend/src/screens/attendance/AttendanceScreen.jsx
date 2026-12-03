@@ -1,4 +1,4 @@
-import React, { useState, useContext, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useContext, useCallback, useMemo } from 'react';
 import {
     View,
     Text,
@@ -22,10 +22,9 @@ import {
     usePunchOutMutation,
 } from '../../store/api/attendanceApi';
 import { useGetEmployeeIdsWithAttQuery } from '../../store/api/userApi';
-import { getAddressFromOSM, getCurrentLocation } from '../../components/Utils/CustomLocation';
 import EmployeeAttendanceList from './EmployeeAttendanceList';
 import { useAppTheme } from '../../theme';
-import useLocationWatcher from '../../components/custom_hooks/useLocationWatcher';
+import { buildSelfAttendancePunchPayload } from './attendancePunchPayload';
 
 const { width } = Dimensions.get('window');
 const formatTime = (t) => t || '--:--';
@@ -36,8 +35,6 @@ export default function AttendanceScreen() {
     const navigation = useNavigation();
     const { admin } = useContext(Common_Context);
     const user = useSelector((state) => state.UserDetails);
-    const [address, setAddress] = useState(null);
-    const locationWatcher = useLocationWatcher({ enable: true });
 
     const userIdcard = user?.IDCARD || user?.UserId || user?.Id;
     const normalizedUserId = String(userIdcard || '').trim().toUpperCase();
@@ -76,51 +73,11 @@ export default function AttendanceScreen() {
     const status = (attendanceStatus?.status || attendanceStatus?.STATUS || '').toUpperCase();
     const isPunchedIn = status === 'IN';
 
-     // ── Location Watcher ─────────────────────────────────────────────────────
-    const { location, error: locationError } = locationWatcher;
-
-    useEffect(() => {
-        if (locationError) {
-            showMessage({
-                message: 'Location Error',
-                description: locationError?.message || 'Could not capture location.',
-                type: 'danger',
-            });
-            setAddress(null);
-        }
-    }, [locationError]);
-
-    useEffect(() => {
-        let cancelled = false;
-        const fetchAddress = async () => {
-        if (location) {
-            if (cancelled) return;
-            const { formatted } = await getAddressFromOSM(location.latitude, location.longitude);
-            setAddress(formatted);
-         }
-
-        }
-        fetchAddress();
-        return () => {
-            setAddress(null);
-        };
-    }, [location]);
-
-
     // ── Punch Handler ────────────────────────────────────────────────────────────
     const handlePunch = useCallback(async () => {
         setIsPunching(true);
         try {
-            const coords = await new Promise((resolve, reject) => {
-                getCurrentLocation(({ coords }) => resolve(coords), reject);
-            });
-
-            const payload = {
-                empname: user?.EMPNAME || user?.userName,
-                latitude: String(coords.latitude),
-                longitude: String(coords.longitude),
-                location: 'Captured via Mobile',
-            };
+            const payload = buildSelfAttendancePunchPayload(user);
 
             const res = isPunchedIn
                 ? await punchOut(payload).unwrap()
@@ -139,7 +96,7 @@ export default function AttendanceScreen() {
         } catch (err) {
             showMessage({
                 message: 'Error',
-                description: err?.message || 'Could not capture location or record punch.',
+                description: err?.message || 'Could not record punch.',
                 type: 'danger',
             });
         } finally {
@@ -286,9 +243,6 @@ export default function AttendanceScreen() {
                             {isPunchedIn ? 'Tap to record Punch Out' : 'Tap to record Punch In'}
                         </Text>
                         <PunchButton />
-                        <Text style={styles.locationHint}>
-                            {address ? `Location: ${address}` : 'Capturing location...'}
-                        </Text>
                     </View>
 
                  
@@ -403,8 +357,6 @@ const createStyles = theme => StyleSheet.create({
         alignItems: 'center', justifyContent: 'center',
     },
     punchLabel: { ...theme.typography.label, color: theme.colors.brandContrast, fontWeight: theme.fontWeights.extraBold, marginTop: theme.spacing.xs + 2, letterSpacing: theme.letterSpacing.wide },
-    locationHint: { ...theme.typography.caption, color: theme.colors.textDisabled, marginTop: theme.spacing.lg },
-
     // Summary stats
     summarySection: { marginBottom: theme.spacing.md },
     sectionTitle: { ...theme.typography.subtitle, color: theme.colors.text, marginBottom: theme.spacing.md },
