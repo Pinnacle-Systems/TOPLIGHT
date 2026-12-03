@@ -18,6 +18,7 @@ import { NetworkErrorView } from './src/components/Utils/NoIntertNetPage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setClearAll } from './src/store/slices/userDetailsSlice';
 import { useDispatch } from 'react-redux';
+import { startInitialLocationPermissionFlow } from './src/components/Utils/InitialLocationPermissionGate';
 
 
 const Stack = createNativeStackNavigator();
@@ -29,6 +30,8 @@ const MainApp = () => {
     const dispatch = useDispatch();
     // We use null to represent the "loading/splashing" state
     const [isAuthenticated, setIsAuthenticated] = useState(null);
+
+    useEffect(() => startInitialLocationPermissionFlow(), []);
 
     useEffect(() => {
         if (isAuthenticated !== true) return undefined;
