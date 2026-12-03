@@ -94,4 +94,3 @@
 - [ ] Detect an authorized emulator without clearing a physical device; run fresh-install/permission scenarios only when safely identifiable.
 - [ ] Audit Attendance and startup code for prohibited acquisition/geocoding/tracking calls and audit Attendance payload/API/backend fields.
 - [ ] Review the final diff against Phase 1 requirements and confirm unrelated dirty-tree changes remain unstaged.
-

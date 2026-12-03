@@ -29,4 +29,3 @@ Attendance submits identity/business fields only. A small payload builder makes 
 - Android runtime permission status cannot reliably distinguish a prior permanent denial from a first denial using `check()` alone; the request result supplies `never_ask_again`/blocked status for the active request. Phase 2 will use that result for Settings behavior.
 - Existing/external consumers not present in the repository cannot be runtime-confirmed without prohibited production access. The endpoint remains backward-compatible at the HTTP layer by accepting and ignoring extra fields.
 - Fresh-install, denial, and GPS-disabled behavior require emulator or authorized physical-device evidence; unavailable cases will be marked unverified.
-
