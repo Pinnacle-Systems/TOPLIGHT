@@ -86,6 +86,10 @@ def locationFastestInterval = envProperties.getProperty("LOCATION_FASTEST_INTERV
 def locationMinDistance = envProperties.getProperty("LOCATION_MIN_DISTANCE") ?: "3.0"
 def locationNotifTitle = envProperties.getProperty("LOCATION_NOTIFICATION_TITLE") ?: "OnDuty Active"
 
+// Debug ABIs. Default is x86_64 (emulator). For a physical ARM64 device build with:
+//   ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
+def debugAbis = (project.findProperty("reactNativeArchitectures") ?: "x86_64").toString().split(",").collect { it.trim() }
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -121,7 +125,7 @@ android {
         debug {
             manifestPlaceholders = [usesCleartextTraffic: "true"]
             signingConfig signingConfigs.debug
-             ndk { abiFilters "x86_64" }
+            ndk { abiFilters(*debugAbis) }
         }
         release {
             // Caution! In production, you need to generate your own keystore file.

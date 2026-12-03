@@ -91,6 +91,10 @@ export default function OndutyScreen() {
     // Queries
     const { data: docidData, refetch: refetchDocId } = useGetDocIDQuery();
     const { data: data_IN, error: error_IN, refetch: refetchIn, isLoading: loadingIn } = useGetInQuery();
+    // TEMP DEBUG: remove after diagnosing the OnDuty connection error
+    useEffect(() => {
+        if (error_IN) console.log('[OnDuty getIn ERROR]', JSON.stringify(error_IN));
+    }, [error_IN]);
     const { data: reachedData, refetch: refetchReached } = useGet_reachedQuery();
     const { data: allReasons, refetch: refetchAllReasons } = useGet_all_Onduty_reasonQuery();
     const { data: allVehicles } = useGet__VechileQuery(

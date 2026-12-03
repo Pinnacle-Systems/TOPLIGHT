@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node index.js",
     "build": "react-scripts --max_old_space_size=8192 build",
-    "seed": "ts-node prisma/seed.js"
+    "seed": "ts-node prisma/seed.js",
+    "seed:legacy": "node prisma/seedLegacyData.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js"

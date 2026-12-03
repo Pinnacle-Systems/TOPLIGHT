@@ -94,6 +94,8 @@ export default function AttendanceScreen() {
                 Alert.alert('Attendance', res?.message || 'Action failed. Please retry.');
             }
         } catch (err) {
+            // TEMP DEBUG: remove after diagnosing the punch error
+            console.log('[Attendance punch ERROR]', JSON.stringify(err));
             showMessage({
                 message: 'Error',
                 description: err?.message || 'Could not record punch.',

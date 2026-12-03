@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      Debug builds only. Metro (adb reverse -> localhost, Wi-Fi -> any LAN IP, emulator -> 10.0.2.2) and the
+      development backend are served over plain HTTP, so allow cleartext traffic in debug.
+
+      The main manifest declares a network security config (the cleartext allowlist used by release builds).
+      Android ignores android:usesCleartextTraffic whenever a network security config is present, so the
+      attribute is removed for the debug variant only. Release builds are not affected by this file.
+    -->
+    <application
+        android:usesCleartextTraffic="true"
+        tools:targetApi="28"
+        tools:ignore="GoogleAppIndexingWarning"
+        tools:remove="android:networkSecurityConfig" />
+</manifest>
