@@ -10,11 +10,11 @@ import {
   useGetgendercountQuery,
   useGetTotalHeadCountQuery,
   useGetDepWise_gender_attenceQuery,
-} from '../../store/api/DashboardApi';
+} from '../../store/api/dashboardApi';
 import { useGet_live_userQuery } from '../../store/api/OndutyApi';
 import PagerView from 'react-native-pager-view';
 import LinearGradient from 'react-native-linear-gradient';
-import CustomizeProfile_Higher_Pos from './CustomizeProfile_Higher_Pos';
+import CustomizeProfile_Higher_Pos from './CustomizeProfileHigherPos';
 import { useSelector } from 'react-redux';
 import { useAppTheme } from '../../theme';
 

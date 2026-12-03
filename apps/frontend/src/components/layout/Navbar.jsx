@@ -16,14 +16,14 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import RNRestart from 'react-native-restart';
 
-import { useGetCompanycodeQuery } from '../../store/api/UserApi';
-import { useGetPermissionRequestQuery } from '../../store/api/NotificationApi';
-import { setUserDetails } from '../../store/slices/UserDetailsSlice';
+import { useGetCompanycodeQuery } from '../../store/api/userApi';
+import { useGetPermissionRequestQuery } from '../../store/api/notificationApi';
+import { setUserDetails } from '../../store/slices/userDetailsSlice';
 import socket from '../../utils/Socket';
 import { showMessage } from 'react-native-flash-message';
 import { Notofication_Approval_handler } from '../../utils/NotificationApprovalHandler';
-import NotificationModal from '../modal/NotificationModal';
-import { useGetUserMobDataQuery } from '../../store/api/DashboardApi';
+import NotificationModal from '../Modal/NotificationModal';
+import { useGetUserMobDataQuery } from '../../store/api/dashboardApi';
 import { useAppTheme } from '../../theme';
 import { Common_Context } from '../../context/CommonContext';
 

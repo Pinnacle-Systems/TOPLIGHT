@@ -21,8 +21,8 @@ import { useSelector } from 'react-redux';
 import { showMessage } from 'react-native-flash-message';
 import { Dropdown } from 'react-native-element-dropdown';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useGetEmployeeIdsWithAttQuery } from '../../store/api/UserApi';
-import { useGetAttendanceApprovalListQuery, useRequestAttendance_ApprovalMutation } from '../../store/api/AttendanceApi';
+import { useGetEmployeeIdsWithAttQuery } from '../../store/api/userApi';
+import { useGetAttendanceApprovalListQuery, useRequestAttendance_ApprovalMutation } from '../../store/api/attendanceApi';
 import { useAppTheme } from '../../theme';
 import socket from '../../utils/Socket';
 

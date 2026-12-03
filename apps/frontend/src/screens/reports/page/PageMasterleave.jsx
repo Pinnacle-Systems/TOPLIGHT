@@ -8,7 +8,7 @@ import {
     useWindowDimensions,
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
-import { AllowedTabs_Filter } from '../../../components/utils/AllowedPagesFiltering';
+import { AllowedTabs_Filter } from '../../../components/Utils/AllowedPagesFiltering';
 import { Common_Context } from '../../../context/CommonContext';
 import { useAppTheme } from '../../../theme';
 

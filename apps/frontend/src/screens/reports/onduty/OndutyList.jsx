@@ -20,7 +20,7 @@ import {
 import { LinearGradient } from 'react-native-linear-gradient';
 import { Dropdown } from '../../../components/reusable_components/Inputs';
 import moment from 'moment';
-import { screenWidth } from '../../../components/utils/Screens';
+import { screenWidth } from '../../../components/Utils/Screens';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import FontAwesome from "react-native-vector-icons/FontAwesome";
 import { useSelector } from 'react-redux';

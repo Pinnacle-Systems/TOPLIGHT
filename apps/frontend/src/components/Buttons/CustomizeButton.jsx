@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity } from "react-native";
-import CustomText from "../text/CustomText";
+import CustomText from "../Text/CustomText";
 
 
 function CustomizeButton({children,bg,style,...props}) {

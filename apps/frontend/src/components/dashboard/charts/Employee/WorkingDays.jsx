@@ -9,7 +9,7 @@ import {
   useWindowDimensions
 } from 'react-native';
 import WebView from 'react-native-webview';
-import CommonModal from '../../../modal/CommonModal';
+import CommonModal from '../../../Modal/CommonModal';
 import AllMonth from "../Month";
 import DailyInOutBody from '../in_out_modal/DailyInOutBody';
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";

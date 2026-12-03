@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import LottieView from 'lottie-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useDispatch } from 'react-redux';
-import { setClearAll } from '../../store/slices/UserDetailsSlice';
+import { setClearAll } from '../../store/slices/userDetailsSlice';
 // If we have a global logout function or need to restart
 import { NativeModules } from 'react-native';
 import { useAppTheme } from '../../theme';

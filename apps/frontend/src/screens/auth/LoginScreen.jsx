@@ -27,9 +27,9 @@ import LinearGradient from 'react-native-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 
 // Store imports
-import { useLoginUserMutation, useUpdate_user_fcmMutation } from '../../store/api/UserApi';
+import { useLoginUserMutation, useUpdate_user_fcmMutation } from '../../store/api/userApi';
 import { useAppTheme } from '../../theme';
-import { NavRef } from '../../components/utils/NavigationRef';
+import { NavRef } from '../../components/Utils/NavigationRef';
 
 // Reusable components could go to src/components/common, but for Login completeness we ensure they are handled
 // You can extract these into `src/components/common` later

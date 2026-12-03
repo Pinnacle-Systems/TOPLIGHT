@@ -13,7 +13,7 @@ import { Dropdown } from 'react-native-element-dropdown';
 import moment from 'moment';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { showMessage } from 'react-native-flash-message';
-import { usePunchInMutation, usePunchOutMutation } from '../../store/api/AttendanceApi';
+import { usePunchInMutation, usePunchOutMutation } from '../../store/api/attendanceApi';
 import { useAppTheme } from '../../theme';
 
 const formatTimeIST = (val) => {

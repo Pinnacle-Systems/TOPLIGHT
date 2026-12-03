@@ -13,7 +13,7 @@ import { showMessage } from 'react-native-flash-message';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 
 import { useGet_all_Onduty_reasonQuery, useAddOnduty_masterMutation } from '../../store/api/OndutyApi';
-import { useUpdate_CommonMutation, useDelete_CommonMutation } from '../../store/api/CommonMastersApi';
+import { useUpdate_CommonMutation, useDelete_CommonMutation } from '../../store/api/commonMastersApi';
 import MasterTopBar from './MasterTopBar';
 import MasterStatsRow from './MasterStatsRow';
 import MasterSearchBar from './MasterSearchBar';

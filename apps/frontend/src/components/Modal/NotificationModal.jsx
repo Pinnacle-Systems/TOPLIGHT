@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import moment from 'moment';
-import { CustomNavigation } from '../utils/NavigationRef';
+import { CustomNavigation } from '../Utils/NavigationRef';
 import { useAppTheme } from '../../theme';
 import { Common_Context } from '../../context/CommonContext';
 

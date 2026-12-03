@@ -17,14 +17,14 @@ import moment from 'moment';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useSelector } from 'react-redux';
 import { showMessage } from 'react-native-flash-message';
-import { useRequestPermission_ApprovalMutation } from '../../store/api/PermissionApi';
+import { useRequestPermission_ApprovalMutation } from '../../store/api/permissionApi';
 import {
     useGet_refresh_tokenQuery,
     useLazyGet_fcm_tokenQuery,
-} from '../../store/api/UserApi';
-import { useGetPermissionRequestQuery } from '../../store/api/NotificationApi';
-import { useGet__per_categoryQuery } from '../../store/api/PermissionApi';
-import { _FCM_SENDER } from '../../components/utils/Fcm';
+} from '../../store/api/userApi';
+import { useGetPermissionRequestQuery } from '../../store/api/notificationApi';
+import { useGet__per_categoryQuery } from '../../store/api/permissionApi';
+import { _FCM_SENDER } from '../../components/Utils/FCM';
 import socket from '../../utils/Socket';
 import { useAppTheme } from '../../theme';
 

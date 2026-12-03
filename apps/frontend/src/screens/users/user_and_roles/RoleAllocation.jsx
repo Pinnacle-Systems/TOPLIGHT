@@ -9,14 +9,14 @@ import {
     useCreateRoleOnPageMutation, 
     useUpdateRoleOnPageMutation, 
     useGetCreatedRolesOnPageQuery 
-} from '../../../store/api/UserApi';
+} from '../../../store/api/userApi';
 import { useGet_all_roleQuery } from '../../../store/api/RoleOnApi';
-import { useDelete_CommonMutation } from '../../../store/api/CommonMastersApi';
-import appTabs from '../../../constants/AppTabs';
+import { useDelete_CommonMutation } from '../../../store/api/commonMastersApi';
+import appTabs from '../../../constants/appTabs';
 
 import { Dropdown } from '../../../components/reusable_components/Inputs';
-import FloatingButton from '../../../components/buttons/Buttons';
-import CustomDataTable from '../../../components/utils/CommonDataTable';
+import FloatingButton from '../../../components/Buttons/Buttons';
+import CustomDataTable from '../../../components/Utils/CommonDataTable';
 import { useAppTheme } from '../../../theme';
 
 export default function RoleAllocation() {

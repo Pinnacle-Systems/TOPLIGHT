@@ -11,14 +11,14 @@ import {
     useGetCompanycodeQuery,
     useGetEmployeeidsQuery,
     useGetUsersQuery
-} from "../../../store/api/UserApi";
+} from "../../../store/api/userApi";
 import { useGet_all_roleQuery } from "../../../store/api/RoleOnApi";
-import { useDelete_CommonMutation, useUpdate_CommonMutation } from '../../../store/api/CommonMastersApi';
+import { useDelete_CommonMutation, useUpdate_CommonMutation } from '../../../store/api/commonMastersApi';
 
 import { Dropdown } from "../../../components/reusable_components/Inputs";
-import FloatingButton from "../../../components/buttons/Buttons";
-import ClearState from "../../../components/utils/ClearState";
-import ProgressPopup from "../../../components/utils/PopupLoading";
+import FloatingButton from "../../../components/Buttons/Buttons";
+import ClearState from "../../../components/Utils/ClearState";
+import ProgressPopup from "../../../components/Utils/PopupLoading";
 import CheckboxGroup from "../../../components/check_boxes/GroupCheckBox";
 import RoleLevelSelector from "./RoleLevelSelector";
 import { useAppTheme } from "../../../theme";

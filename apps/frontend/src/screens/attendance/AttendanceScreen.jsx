@@ -20,9 +20,9 @@ import {
     useGetAttendanceStatusQuery,
     usePunchInMutation,
     usePunchOutMutation,
-} from '../../store/api/AttendanceApi';
-import { useGetEmployeeIdsWithAttQuery } from '../../store/api/UserApi';
-import { getAddressFromOSM, getCurrentLocation } from '../../components/utils/CustomLocation';
+} from '../../store/api/attendanceApi';
+import { useGetEmployeeIdsWithAttQuery } from '../../store/api/userApi';
+import { getAddressFromOSM, getCurrentLocation } from '../../components/Utils/CustomLocation';
 import EmployeeAttendanceList from './EmployeeAttendanceList';
 import { useAppTheme } from '../../theme';
 import useLocationWatcher from '../../components/custom_hooks/useLocationWatcher';

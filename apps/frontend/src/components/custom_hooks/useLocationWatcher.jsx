@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { startWatchingLocation, stopWatchingLocation } from "../utils/CustomLocation";
+import { startWatchingLocation, stopWatchingLocation } from "../Utils/CustomLocation";
 
 const useLocationWatcher = ({ enable = true } = {}) => {
     const [location, setLocation] = useState(null);

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useMemo, useRef } from "react";
 import Employee from "./Employee";
 import {HeadofDepartMent} from "./Head";
 
-import CustomText from "../../components/text/CustomText";
+import CustomText from "../../components/Text/CustomText";
 import {
     Alert, Animated, PermissionsAndroid,
     Text, TouchableOpacity, View, AppState, StyleSheet
@@ -11,7 +11,7 @@ import TabView_Wrapper from "../../components/layout/TabNavBar";
 import { useDispatch, useSelector } from "react-redux";
 import messaging from "@react-native-firebase/messaging";
 import notifee from '@notifee/react-native';
-import { useUpdate_user_fcmMutation } from "../../store/api/UserApi";
+import { useUpdate_user_fcmMutation } from "../../store/api/userApi";
 import DashboardLoading from "./DashboardLoading";
 import { Common_Context } from "../../context/CommonContext";
 import MISDashboard from "./MISDashboard";

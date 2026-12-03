@@ -15,7 +15,7 @@ import moment from 'moment';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useSelector } from 'react-redux';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useGetEmployeeIdsWithAttQuery } from '../../../store/api/UserApi';
+import { useGetEmployeeIdsWithAttQuery } from '../../../store/api/userApi';
 import { useAppTheme } from '../../../theme';
 import { exportReportToPdf, exportReportToExcel, ExportReportModal } from '../../../utils/ReportExportUtils';
 

@@ -14,9 +14,9 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import FontAwesome from 'react-native-vector-icons/FontAwesome';
 import { useSelector } from 'react-redux';
 import { Dropdown } from '../../../components/reusable_components/Inputs';
-import { screenWidth } from '../../../components/utils/Screens';
-import { useGetEmployeeidsQuery } from '../../../store/api/UserApi';
-import { useGet__per_categoryQuery, useGetHod_showable_dataQuery } from '../../../store/api/PermissionApi';
+import { screenWidth } from '../../../components/Utils/Screens';
+import { useGetEmployeeidsQuery } from '../../../store/api/userApi';
+import { useGet__per_categoryQuery, useGetHod_showable_dataQuery } from '../../../store/api/permissionApi';
 import FilterModel from '../../../components/filter_modal/FilterModel';
 import { useAppTheme } from '../../../theme';
 import { exportReportToPdf, exportReportToExcel, ExportReportModal } from '../../../utils/ReportExportUtils';

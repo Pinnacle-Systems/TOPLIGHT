@@ -1,6 +1,6 @@
 import { MD3DarkTheme, MD3LightTheme } from 'react-native-paper';
 import { DarkTheme as NavigationDarkTheme, DefaultTheme as NavigationLightTheme } from '@react-navigation/native';
-import { colorPalettes } from './Palettes';
+import { colorPalettes } from './palettes';
 import {
     controlSizes,
     durations,
@@ -15,7 +15,7 @@ import {
     spacing,
     typography,
     zIndex,
-} from './Tokens';
+} from './tokens';
 
 export function createAppTheme(mode = 'light') {
     const isDark = mode === 'dark';

@@ -20,12 +20,12 @@ import {
     useGet__per_categoryQuery,
     useGetDocIDQuery,
     useRequestPermissionMutation,
-} from '../../store/api/PermissionApi';
-import { useGet_hod_tokenQuery, useGet_refresh_tokenQuery } from '../../store/api/UserApi';
-import { _FCM_SENDER } from '../../components/utils/Fcm';
+} from '../../store/api/permissionApi';
+import { useGet_hod_tokenQuery, useGet_refresh_tokenQuery } from '../../store/api/userApi';
+import { _FCM_SENDER } from '../../components/Utils/FCM';
 import socket from '../../utils/Socket';
 import { useAppTheme } from '../../theme';
-import { formatUserFriendlyError } from '../../utils/UserFriendlyError';
+import { formatUserFriendlyError } from '../../utils/userFriendlyError';
 
 const formatTime = value => moment(value).format('hh:mm A');
 

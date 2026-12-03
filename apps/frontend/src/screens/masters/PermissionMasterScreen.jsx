@@ -14,8 +14,8 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import {
     useGet_all_Permission_reasonQuery,
     useAddPermission_MasterMutation,
-} from '../../store/api/PermissionApi';
-import { useUpdate_CommonMutation, useDelete_CommonMutation } from '../../store/api/CommonMastersApi';
+} from '../../store/api/permissionApi';
+import { useUpdate_CommonMutation, useDelete_CommonMutation } from '../../store/api/commonMastersApi';
 import MasterTopBar from './MasterTopBar';
 import MasterStatsRow from './MasterStatsRow';
 import MasterSearchBar from './MasterSearchBar';

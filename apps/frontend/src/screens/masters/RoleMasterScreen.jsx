@@ -13,7 +13,7 @@ import { showMessage } from 'react-native-flash-message';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 
 import { useAddRole_masterMutation, useGet_all_roleQuery } from '../../store/api/RoleOnApi';
-import { useUpdate_CommonMutation, useDelete_CommonMutation } from '../../store/api/CommonMastersApi';
+import { useUpdate_CommonMutation, useDelete_CommonMutation } from '../../store/api/commonMastersApi';
 import MasterTopBar from './MasterTopBar';
 import MasterStatsRow from './MasterStatsRow';
 import MasterSearchBar from './MasterSearchBar';

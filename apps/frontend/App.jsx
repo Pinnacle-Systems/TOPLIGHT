@@ -9,14 +9,14 @@ import FlashMessage from 'react-native-flash-message';
 import { ThemeProvider } from 'react-native-paper';
 import { Common_Context } from './src/context/CommonContext';
 import { AppThemeProvider, useAppTheme } from './src/theme';
-import { useGetUserRolesOnPageQuery } from './src/store/api/UserApi';
+import { useGetUserRolesOnPageQuery } from './src/store/api/userApi';
 import LoginScreen from './src/screens/auth/LoginScreen';
 import SplashScreen from './src/screens/auth/SplashScreen';
 import MainNavigator from './src/navigation/MainNavigator';
-import { NavRef } from './src/components/utils/NavigationRef';
-import { NetworkErrorView } from './src/components/utils/NoIntertNetPage';
+import { NavRef } from './src/components/Utils/NavigationRef';
+import { NetworkErrorView } from './src/components/Utils/NoIntertNetPage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { setClearAll } from './src/store/slices/UserDetailsSlice';
+import { setClearAll } from './src/store/slices/userDetailsSlice';
 import { useDispatch } from 'react-redux';
 
 

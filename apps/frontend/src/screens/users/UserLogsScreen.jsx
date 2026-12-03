@@ -14,7 +14,7 @@ import {
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import moment from 'moment';
-import { useGetLoginLogsQuery } from '../../store/api/UserApi';
+import { useGetLoginLogsQuery } from '../../store/api/userApi';
 import { useAppTheme } from '../../theme';
 
 const formatLogDate = value => {

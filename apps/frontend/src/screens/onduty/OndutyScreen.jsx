@@ -27,22 +27,22 @@ import {
     useGet__VechileQuery,
     useGet__vechilekmQuery,
 } from '../../store/api/OndutyApi';
-import { useGet_refresh_tokenQuery, useGet_hod_tokenQuery } from '../../store/api/UserApi';
+import { useGet_refresh_tokenQuery, useGet_hod_tokenQuery } from '../../store/api/userApi';
 import {
     setOndutyField,
     setOndutyLocation,
     setOndutyDocId,
     setKmEntryEnabled,
-} from '../../store/slices/OndutyInputSlice';
+} from '../../store/slices/ondutyInputSlice';
 
 // Utilities
 import {
     getCurrentLocationAsync,
     requestLocationPermission,
     openDeviceLocationSettings,
-} from '../../components/utils/CustomLocation';
-import { CustomNavigation } from '../../components/utils/NavigationRef';
-import { getKmEntrySetting } from '../../utils/KmSettings';
+} from '../../components/Utils/CustomLocation';
+import { CustomNavigation } from '../../components/Utils/NavigationRef';
+import { getKmEntrySetting } from '../../utils/kmSettings';
 import socket from '../../utils/Socket';
 
 // Custom Hooks
@@ -56,7 +56,7 @@ import OndutyEntryForm from './OndutyEntryForm';
 import OndutyModificationModal from './OndutyModificationModal';
 import OndutyStartKmModal from './OndutyStartKmModal';
 import OndutyEndKmModal from './OndutyEndKmModal';
-import CameraModal from '../../components/modal/CameraModal';
+import CameraModal from '../../components/Modal/CameraModal';
 import { useAppTheme } from '../../theme';
 
 const IMAGE_CONFIG = {

@@ -4,9 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import ReactNativeBiometrics from 'react-native-biometrics';
 import LinearGradient from 'react-native-linear-gradient';
 import LottieView from 'lottie-react-native';
-import { useGet_Change_SettingsQuery } from '../../store/api/UserApi';
+import { useGet_Change_SettingsQuery } from '../../store/api/userApi';
 import { useDispatch } from 'react-redux';
-import { setUserDetails } from '../../store/slices/UserDetailsSlice';
+import { setUserDetails } from '../../store/slices/userDetailsSlice';
 import { useAppTheme } from '../../theme';
 
 const GRADIENT_CONFIG = { start: { x: 0, y: 0 }, end: { x: 1, y: 1 } };
@@ -193,7 +193,7 @@ const SplashScreen = React.memo(({ onAuthResolved }) => {
                 {/* 
                 <LottieView
                     ref={lottieRef}
-                    source={require('../../assets/images/Error.json')}
+                    source={require('../../components/Utils/assets/Error.json')}
                     autoPlay
                     loop={false}
                     style={styles.lottie}
