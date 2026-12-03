@@ -120,6 +120,8 @@ model Onduty {
   category       Int?          @default(1)
   categoryData   OndutyMaster? @relation(fields: [category], references: [id])
   //  OndutyMaster OndutyMaster[] @relation("onduty_Category")
+
+  @@map("Onduty")
 }
 
 
@@ -187,6 +189,8 @@ model Location {
   docId     String?
   address   String?  @db.Text
   createdAt DateTime @default(now())
+
+  @@map("Location")
 }
 
 model PermissionEntry {
