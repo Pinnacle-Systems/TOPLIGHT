@@ -8,6 +8,7 @@ import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { compressedFilePaths, jsonFilePaths } from "../utils/paths.js";
 import { mapOnduty, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
 import { logServiceError } from "../utils/logger.js";
+import { submitOndutyOracleWrite } from "./ondutyOracleSync.js";
 import { validateOndutyInLocation, readOptionalOndutyOutLocation, validStoredCoordinatePair, ONDUTY_LOCATION_ERROR } from "./ondutyLocationValidation.js";
 
 import { promises as fsp } from 'fs';
@@ -300,7 +301,7 @@ async function getNextAtomicSequence(COMPCODE) {
       data: { count: { increment: 1 } }
     });
   } catch (err) {
-    logServiceError('OnDutyService:getPermissionRequest', err, req);
+    logServiceError('OnDutyService:getPermissionRequest', err);
     if (err.code === 'P2025') {
       counter = await docModel.upsert({
         where: { id: 1 },
@@ -524,9 +525,8 @@ export async function requestOnduty(req, res) {
     if (photoPath && fs.existsSync(photoPath)) fs.unlinkSync(photoPath);
   };
 
-  let connection = null;
   let prismaRecord = null;
-  let isNewPrismaRow = false;
+  let mysqlSaved = false;
 
   try {
     const { category, create, docid, docCount, Isgo_onduty } = req.body || {};
@@ -629,48 +629,29 @@ export async function requestOnduty(req, res) {
       }
     }
 
-    // 3. Resolve or create Prisma row
-    if (docid) {
-      const existing = await prisma_Connector.onduty.findUnique({ where: { docId: docid } });
-      const ownedByUser =
-        existing &&
-        (existing.idCard === req.headers.idcard || existing.idCard === req.body.idcard);
-
-      if (ownedByUser) {
-        prismaRecord = await prisma_Connector.onduty.update({
-          where: { docId: existing.docId },
-          data: { ...prismaData, inOut: 'IN', updatedAt: new Date() },
-        });
-        isNewPrismaRow = false;
-      }
-    }
-
-    if (!prismaRecord) {
-      // Step A: reserve a unique docid (minimal insert)
-      const reserved = await reserveDocid(COMPCODE, req.headers.idcard);
-      isNewPrismaRow = true;
-
-      // Step B: write all the real data into that reserved row
-      prismaRecord = await prisma_Connector.onduty.update({
-        where: { id: reserved.id },
-        data: {
-          ...prismaData,
-          inOut: 'IN',
-          compCode: COMPCODE,
-          idCard: req.headers.idcard,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
+    // Save the business record and tracker together, independently of Oracle.
+    const existing = docid ? await prisma_Connector.onduty.findUnique({ where: { docId: docid } }) : null;
+    const reserved = existing && existing.idCard === req.headers.idcard &&
+      existing.compCode === COMPCODE && existing.create === 0 && existing.inOut === '';
+    const next = reserved ? null : await getNextAtomicSequence(COMPCODE);
+    prismaRecord = await prisma_Connector.$transaction(async tx => {
+      const data = {
+        ...prismaData, inOut: 'IN', compCode: COMPCODE,
+        idCard: req.headers.idcard, create: 1, updatedAt: new Date(),
+      };
+      const record = reserved
+        ? await tx.onduty.update({ where: { id: existing.id }, data })
+        : await tx.onduty.create({ data: { ...data, docId: next.docId, createdAt: new Date() } });
+      await tx.trackers.upsert({
+        where: { userId: record.idCard },
+        create: { userId: record.idCard, isLive: false, compCode: COMPCODE, empName: record.empName },
+        update: { isLive: false, docId: null, compCode: COMPCODE, empName: record.empName },
       });
-    }
+      return record;
+    });
+    mysqlSaved = true;
 
-    // 4. Oracle INSERT
-    connection = await getConnection(res);
-    if (!connection) {
-      cleanupFile();
-      return;
-    }
-
+    // Synchronize Oracle without rolling back an accepted MySQL transaction.
     const oracleData = {
       ID: generateUniqueId_Number(),
       DOCID: prismaRecord.docId,
@@ -718,33 +699,12 @@ export async function requestOnduty(req, res) {
       )
     `;
 
-    const oracleResult = await connection.execute(sql, oracleData);
-
-    if (!oracleResult?.rowsAffected || oracleResult.rowsAffected < 1) {
-      if (isNewPrismaRow) {
-        await prisma_Connector.onduty.delete({ where: { id: prismaRecord.id } });
-      }
-      cleanupFile();
-      return res.status(500).json({ status: 0, message: 'Oracle insert failed. Rolled back.' });
-    }
-
-    // 5. Both succeeded
-    await connection.commit();
-
-    await prisma_Connector.onduty.update({
-      where: { docId: prismaRecord.docId },
-      data: { create: 1 },
-    });
-
-    await prisma_Connector.trackers.upsert({
-      where: { userId: prismaRecord.idCard },
-      create: { userId: prismaRecord.idCard, isLive: false, compCode: COMPCODE, empName: prismaRecord.empName },
-      update: { isLive: false, docId: null, compCode: COMPCODE, empName: prismaRecord.empName },
-    });
+    const oracleSync = await submitOndutyOracleWrite({ kind: 'IN', sql, binds: oracleData });
 
     return res.status(201).json({
       status: 1,
       message: 'Onduty request created successfully',
+      oracleSync,
       data: mapOnduty(prismaRecord),
     });
 
@@ -752,18 +712,9 @@ export async function requestOnduty(req, res) {
     logServiceError('OnDutyService:requestOnduty', err, req);
     console.error('requestOnduty error:', err);
 
-    try { await connection?.rollback(); } catch (_) { }
-
-    if (isNewPrismaRow && prismaRecord?.id) {
-      try {
-        await prisma_Connector.onduty.delete({ where: { id: prismaRecord.id } });
-        console.log(`Rolled back Prisma row id=${prismaRecord.id} docid=${prismaRecord.docId}`);
-      } catch (rbErr) {
-        logServiceError('OnDutyService:requestOnduty', rbErr, req);
-        console.error('Prisma rollback failed:', rbErr);
-      }
+    if (mysqlSaved) {
+      return res.status(201).json({ status: 1, message: 'Onduty saved in MySQL; Oracle synchronization pending.', oracleSync: 'pending', data: mapOnduty(prismaRecord) });
     }
-
     cleanupFile();
 
     if (err.code === 'P2002') {
@@ -796,8 +747,6 @@ export async function requestOnduty(req, res) {
       error: process.env.NODE_ENV === 'development' ? err.message : undefined,
     });
 
-  } finally {
-    try { await connection?.close(); } catch (_) { }
   }
 }
 
@@ -1454,7 +1403,7 @@ export async function requestOndutyOut(req, res) {
     outLocation: null,
   };
 
-  let connection = null;
+  let savedResult = null;
 
   try {
     // 1. Validate
@@ -1470,7 +1419,7 @@ export async function requestOndutyOut(req, res) {
     }
 
     // 3. Security: ensure this user owns the record
-    if (existing.idCard !== Idcard) {
+    if (existing.idCard !== Idcard || existing.compCode !== COMPCODE) {
       return res.status(403).json({ status: 0, message: 'Unauthorized: This OnDuty record does not belong to you.' });
     }
 
@@ -1483,28 +1432,28 @@ export async function requestOndutyOut(req, res) {
       });
     }
 
-    // 5. Prisma UPDATE
-    const result = await prisma_Connector.onduty.update({
-      where: { docId: docid },
-      data: {
-        ...outLocationData,
-        outTime: out_time,
-        endKm: reset.end_km != null ? String(reset.end_km) : (reset.endKm != null ? String(reset.endKm) : null),
-        endVehicleKm: reset.Evechilekm != null ? String(reset.Evechilekm) : (reset.endVehicleKm != null ? String(reset.endVehicleKm) : null),
-        toOnduty: reset.to_onduty === true || reset.to_onduty === 'true' || reset.toOnduty === true,
-        inOut: 'OUT',
-        updatedAt: new Date(),
-      },
+    // MySQL checkout and tracker state are one local transaction.
+    const toOnduty = reset.to_onduty === true || reset.to_onduty === 'true' || reset.toOnduty === true;
+    const result = await prisma_Connector.$transaction(async tx => {
+      const record = await tx.onduty.update({
+        where: { docId: docid },
+        data: {
+          ...outLocationData, outTime: out_time,
+          endKm: reset.end_km != null ? String(reset.end_km) : (reset.endKm != null ? String(reset.endKm) : null),
+          endVehicleKm: reset.Evechilekm != null ? String(reset.Evechilekm) : (reset.endVehicleKm != null ? String(reset.endVehicleKm) : null),
+          toOnduty, inOut: 'OUT', updatedAt: new Date(),
+        },
+      });
+      await tx.trackers.upsert({
+        where: { userId: Idcard },
+        create: { userId: Idcard, isLive: false, compCode: COMPCODE, docId: null, endDocId: toOnduty ? null : docid },
+        update: { isLive: false, compCode: COMPCODE, docId: null, endDocId: toOnduty ? '' : docid },
+      });
+      return record;
     });
+    savedResult = result;
 
-    if (!result?.id) {
-      return res.status(500).json({ status: 0, message: 'Prisma update failed.' });
-    }
-
-    // 6. Oracle UPDATE
-    connection = await getConnection(res);
-    if (!connection) return;
-
+    // Oracle sync follows any pending IN for this document.
     const sql = `
       UPDATE ONDUTY
       SET
@@ -1515,7 +1464,7 @@ export async function requestOndutyOut(req, res) {
         END_KM        = :END_KM,
         INOUT         = 'OUT',
         TO_ONDUTY     = :TO_ONDUTY,
-        UPDATEDAT     = SYSDATE,
+        UPDATEDAT     = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
         UPDATE_FLAG   = 1
       WHERE DOCID    = :DOCID
         AND COMPCODE = :COMPCODE
@@ -1528,69 +1477,19 @@ export async function requestOndutyOut(req, res) {
       OUT_TIME: result?.outTime ?? null,
       END_KM: result?.endKm ?? null,
       TO_ONDUTY: result?.toOnduty ? 1 : 0,
+      UPDATEDAT: formatDateToOracle(result.updatedAt),
       DOCID: result?.docId,
       COMPCODE: COMPCODE,
     };
 
-    const oracleResult = await connection.execute(sql, oracleBinds);
-
-    if (oracleResult?.rowsAffected > 0) {
-
-      // 7. Mark as synced
-      await prisma_Connector.onduty.update({
-        where: { docId: result?.docId },
-        data: { update: 1 },
-      });
-
-      // 8. Trackers update
-      await prisma_Connector.trackers.upsert({
-        where: { userId: Idcard },
-        create: {
-          userId: Idcard,
-          isLive: false,
-          compCode: COMPCODE,
-          docId: null,
-          endDocId: reset?.to_onduty ? null : docid,
-        },
-        update: {
-          isLive: false,
-          compCode: COMPCODE,
-          docId: null,
-          endDocId: reset?.to_onduty ? '' : docid,
-        },
-      });
-
-      return res.status(200).json({
-        status: 1,
-        data: mapOnduty(result),
-        isNext: !!reset?.to_onduty,
-        message: 'OnDuty OUT submitted successfully.',
-      });
-
-    } else {
-      // 9. Oracle failed Ã¢â‚¬â€ revert Prisma
-      await prisma_Connector.onduty.update({
-        where: { docId: docid },
-        data: {
-          outLocation: existing.outLocation,
-          outAddress: existing.outAddress,
-          outLatitude: existing.outLatitude,
-          outLongtiude: existing.outLongtiude,
-          outTime: existing.outTime,
-          endKm: existing.endKm,
-          endVehicleKm: existing.endVehicleKm,
-          inOut: existing.inOut,
-          toOnduty: existing.toOnduty,
-          updatedAt: existing.updatedAt,
-        },
-      });
-
-      return res.status(500).json({ status: 0, message: 'Oracle update failed. Prisma reverted.' });
-    }
+    const oracleSync = await submitOndutyOracleWrite({ kind: 'OUT', sql, binds: oracleBinds, updatedAt: result.updatedAt });
+    return res.status(200).json({ status: 1, data: mapOnduty(result), isNext: toOnduty,
+      message: 'OnDuty OUT submitted successfully.', oracleSync });
 
   } catch (err) {
     logServiceError('OnDutyService:requestOndutyOut', err, req);
     console.error('requestOndutyOut error:', err);
+    if (savedResult) return res.status(200).json({ status: 1, data: mapOnduty(savedResult), isNext: savedResult.toOnduty, message: 'OnDuty OUT saved in MySQL; Oracle synchronization pending.', oracleSync: 'pending' });
 
     if (err.code === 'P2002') {
       return res.status(409).json({ status: 0, message: 'Duplicate entry detected in trackers. Please try again.' });
@@ -1625,11 +1524,6 @@ export async function requestOndutyOut(req, res) {
       error: process.env.NODE_ENV === 'development' ? err.message : undefined,
     });
 
-  } finally {
-    try {
-      await connection?.commit();
-      await connection?.close();
-    } catch (_) { }
   }
 }
 
@@ -1641,7 +1535,7 @@ export async function requestonduty_Approval(req, res) {
   const rejectBy = req?.body?.rejectBy;
   const reject_reason = req?.body?.reject_reason || req?.body?.rejectRemark || req?.body?.rejectReason || req?.body?.reason || '';
 
-  let connection = null;
+  let savedResult = null;
 
   try {
     // 1. Validate
@@ -1697,9 +1591,8 @@ export async function requestonduty_Approval(req, res) {
       });
     }
 
-    // 4. Oracle UPDATE
-    connection = await getConnection(res);
-    if (!connection) return;
+    savedResult = result;
+    // Use the same per-document queue so approval cannot overtake IN.
 
     const sql = `
       UPDATE ONDUTY
@@ -1708,7 +1601,7 @@ export async function requestonduty_Approval(req, res) {
         APPROVEDBY     = :APPROVEDBY,
         REJECTBY       = :REJECTBY,
         REJECT_REASON  = :REJECT_REASON,
-        UPDATEDAT      = SYSDATE,
+        UPDATEDAT      = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
         UPDATE_FLAG    = 1
       WHERE DOCID    = :DOCID
         AND COMPCODE = :COMPCODE
@@ -1719,48 +1612,18 @@ export async function requestonduty_Approval(req, res) {
       APPROVEDBY: approvedBy ?? null,
       REJECTBY: rejectBy ?? null,
       REJECT_REASON: reject_reason ?? null,
+      UPDATEDAT: formatDateToOracle(result.updatedAt),
       DOCID: docid,
       COMPCODE: COMPCODE,
     };
 
-    const oracleResult = await connection.execute(sql, oracleBinds);
-
-    if (oracleResult?.rowsAffected > 0) {
-
-      // 5. Mark as synced
-      await prisma_Connector.onduty.update({
-        where: { docId: result?.docId },
-        data: { update: 1 },
-      });
-
-      return res.status(200).json({
-        status: 1,
-        data: mapOnduty(result),
-        message: `OnDuty ${p_app} successfully.`,
-      });
-
-    } else {
-      // 6. Oracle failed Ã¢â‚¬â€ revert Prisma
-      await prisma_Connector.onduty.update({
-        where: { docId: docid },
-        data: {
-          approvalStatus: existing.approvalStatus,
-          approvedBy: existing.approvedBy,
-          rejectBy: existing.rejectBy,
-          rejectReason: existing.rejectReason,
-          updatedAt: existing.updatedAt,
-        },
-      });
-
-      return res.status(500).json({
-        status: 0,
-        message: "Oracle update failed. Prisma reverted.",
-      });
-    }
+    const oracleSync = await submitOndutyOracleWrite({ kind: 'APPROVAL', sql, binds: oracleBinds, updatedAt: result.updatedAt });
+    return res.status(200).json({ status: 1, data: mapOnduty(result), message: `OnDuty ${p_app} successfully.`, oracleSync });
 
   } catch (err) {
     logServiceError('OnDutyService:requestonduty_Approval', err, req);
     console.error("requestonduty_Approval error:", err);
+    if (savedResult) return res.status(200).json({ status: 1, data: mapOnduty(savedResult), oracleSync: 'pending', message: 'OnDuty approval saved in MySQL; Oracle synchronization pending.' });
 
     if (err.code === "P2025") {
       return res.status(404).json({
@@ -1775,11 +1638,6 @@ export async function requestonduty_Approval(req, res) {
       error: process.env.NODE_ENV === "development" ? err.message : undefined,
     });
 
-  } finally {
-    try {
-      await connection?.commit();
-      await connection?.close();
-    } catch (_) { }
   }
 }
 
