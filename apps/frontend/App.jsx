@@ -30,8 +30,12 @@ const MainApp = () => {
     const dispatch = useDispatch();
     // We use null to represent the "loading/splashing" state
     const [isAuthenticated, setIsAuthenticated] = useState(null);
+    const [isNavigationReady, setIsNavigationReady] = useState(false);
 
-    useEffect(() => startInitialLocationPermissionFlow(), []);
+    useEffect(() => {
+        if (!isNavigationReady) return undefined;
+        return startInitialLocationPermissionFlow();
+    }, [isNavigationReady]);
 
     useEffect(() => {
         if (isAuthenticated !== true) return undefined;
@@ -99,7 +103,11 @@ const MainApp = () => {
                 logout: handleLogout,
             }}
         >
-            <NavigationContainer ref={NavRef} theme={theme.navigation}>
+            <NavigationContainer
+                ref={NavRef}
+                theme={theme.navigation}
+                onReady={() => setIsNavigationReady(true)}
+            >
                 <ThemeProvider theme={theme.paper}>
                     {!isAuthenticated ? (
                         <Stack.Navigator screenOptions={{ headerShown: false }}>

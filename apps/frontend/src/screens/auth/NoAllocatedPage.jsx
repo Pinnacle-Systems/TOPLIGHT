@@ -1,12 +1,12 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import LottieView from 'lottie-react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useDispatch } from 'react-redux';
 import { setClearAll } from '../../store/slices/userDetailsSlice';
 // If we have a global logout function or need to restart
 import { NativeModules } from 'react-native';
 import { useAppTheme } from '../../theme';
+import { clearStoragePreservingInitialLocationPermission } from '../../components/Utils/ForegroundLocationPermission';
 
 export default function NoAllocatedPage() {
     const dispatch = useDispatch();
@@ -14,7 +14,7 @@ export default function NoAllocatedPage() {
     const styles = useMemo(() => createStyles(theme), [theme]);
 
     const handleLogout = async () => {
-        await AsyncStorage.clear();
+        await clearStoragePreservingInitialLocationPermission();
         dispatch(setClearAll());
         // In dev mode, we can use DevSettings to trigger a reload. 
         // In production, you'd typically tie isAuthenticated to Redux state directly.

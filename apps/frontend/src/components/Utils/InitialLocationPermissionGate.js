@@ -1,38 +1,35 @@
-import { AppState, InteractionManager } from 'react-native';
+import { AppState } from 'react-native';
 import { requestInitialForegroundLocationPermission } from './ForegroundLocationPermission';
 
 export function startInitialLocationPermissionFlow({
   appState = AppState,
-  interactionManager = InteractionManager,
   requestPermission = requestInitialForegroundLocationPermission,
 } = {}) {
   let disposed = false;
   let started = false;
-  let scheduled = false;
-  let interactionHandle = null;
 
-  const scheduleWhenReady = () => {
-    if (disposed || started || scheduled || appState.currentState !== 'active') return;
+  const startWhenActive = () => {
+    if (disposed || started || appState.currentState !== 'active') return;
 
-    scheduled = true;
-    interactionHandle = interactionManager.runAfterInteractions(() => {
-      scheduled = false;
-      if (disposed || started || appState.currentState !== 'active') return;
-
-      started = true;
-      Promise.resolve(requestPermission()).catch(() => undefined);
-    });
+    started = true;
+    Promise.resolve(requestPermission({
+      shouldRequest: () => !disposed && appState.currentState === 'active',
+    })).then(result => {
+      if (result?.initialPrompt === 'deferred-inactive' && !disposed) {
+        started = false;
+        startWhenActive();
+      }
+    }).catch(() => undefined);
   };
 
   const subscription = appState.addEventListener('change', (nextState) => {
-    if (nextState === 'active') scheduleWhenReady();
+    if (nextState === 'active') startWhenActive();
   });
 
-  scheduleWhenReady();
+  startWhenActive();
 
   return () => {
     disposed = true;
     subscription?.remove?.();
-    interactionHandle?.cancel?.();
   };
 }

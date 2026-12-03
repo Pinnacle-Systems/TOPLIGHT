@@ -18,6 +18,9 @@ const mockPermissionsAndroid = {
 const mockStorage = {
   getItem: jest.fn(),
   setItem: jest.fn(),
+  removeItem: jest.fn(),
+  getAllKeys: jest.fn(),
+  multiRemove: jest.fn(),
 };
 
 jest.mock('react-native', () => ({
@@ -34,6 +37,7 @@ const {
   INITIAL_LOCATION_PERMISSION_ATTEMPTED_KEY,
   LOCATION_PERMISSION_LEVEL,
   checkForegroundLocationPermission,
+  clearStoragePreservingInitialLocationPermission,
   requestForegroundLocationPermission,
   requestInitialForegroundLocationPermission,
 } = require('../ForegroundLocationPermission');
@@ -43,6 +47,9 @@ describe('ForegroundLocationPermission', () => {
     jest.clearAllMocks();
     mockStorage.getItem.mockResolvedValue(null);
     mockStorage.setItem.mockResolvedValue(undefined);
+    mockStorage.removeItem.mockResolvedValue(undefined);
+    mockStorage.getAllKeys.mockResolvedValue([]);
+    mockStorage.multiRemove.mockResolvedValue(undefined);
   });
 
   test('reports precise only when fine permission is currently granted', async () => {
@@ -154,6 +161,18 @@ describe('ForegroundLocationPermission', () => {
     expect(mockPermissionsAndroid.requestMultiple).not.toHaveBeenCalled();
   });
 
+  test('first-launch flow does not prompt when the OS permission check fails', async () => {
+    mockPermissionsAndroid.check.mockRejectedValue(new Error('check failed'));
+
+    await expect(requestInitialForegroundLocationPermission()).resolves.toMatchObject({
+      level: LOCATION_PERMISSION_LEVEL.DENIED,
+      initialPrompt: 'check-error',
+      error: 'check failed',
+    });
+    expect(mockStorage.setItem).not.toHaveBeenCalled();
+    expect(mockPermissionsAndroid.requestMultiple).not.toHaveBeenCalled();
+  });
+
   test('records the initial attempt before requesting fine and coarse permission', async () => {
     mockPermissionsAndroid.check
       .mockResolvedValueOnce(false)
@@ -174,6 +193,39 @@ describe('ForegroundLocationPermission', () => {
     expect(mockStorage.setItem.mock.invocationCallOrder[0]).toBeLessThan(
       mockPermissionsAndroid.requestMultiple.mock.invocationCallOrder[0],
     );
+  });
+
+  test('does not open the native dialog after the app becomes inactive', async () => {
+    let active = true;
+    mockPermissionsAndroid.check
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false);
+    mockStorage.setItem.mockImplementation(async () => {
+      active = false;
+    });
+
+    await expect(requestInitialForegroundLocationPermission({
+      shouldRequest: () => active,
+    })).resolves.toMatchObject({
+      initialPrompt: 'deferred-inactive',
+    });
+
+    expect(mockPermissionsAndroid.requestMultiple).not.toHaveBeenCalled();
+    expect(mockStorage.removeItem).toHaveBeenCalledWith(
+      INITIAL_LOCATION_PERMISSION_ATTEMPTED_KEY,
+    );
+  });
+
+  test('logout storage cleanup preserves the initial permission sentinel', async () => {
+    mockStorage.getAllKeys.mockResolvedValue([
+      'userName',
+      INITIAL_LOCATION_PERMISSION_ATTEMPTED_KEY,
+      'companyCode',
+    ]);
+
+    await clearStoragePreservingInitialLocationPermission();
+
+    expect(mockStorage.multiRemove).toHaveBeenCalledWith(['userName', 'companyCode']);
   });
 
   test.each(['read', 'write'])('storage %s failure skips the native prompt', async (operation) => {

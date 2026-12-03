@@ -86,13 +86,18 @@ export function requestForegroundLocationPermission() {
 
 let initialPermissionFlowInFlight = null;
 
-export function requestInitialForegroundLocationPermission() {
+export function requestInitialForegroundLocationPermission({
+  shouldRequest = () => true,
+} = {}) {
   if (initialPermissionFlowInFlight) return initialPermissionFlowInFlight;
 
   initialPermissionFlowInFlight = (async () => {
     const currentStatus = await checkForegroundLocationPermission();
     if (currentStatus.granted || currentStatus.level === LOCATION_PERMISSION_LEVEL.UNAVAILABLE) {
       return { ...currentStatus, initialPrompt: 'already-granted' };
+    }
+    if (currentStatus.error) {
+      return { ...currentStatus, initialPrompt: 'check-error' };
     }
 
     let attempted;
@@ -106,10 +111,23 @@ export function requestInitialForegroundLocationPermission() {
       return { ...currentStatus, initialPrompt: 'already-attempted' };
     }
 
+    if (!shouldRequest()) {
+      return { ...currentStatus, initialPrompt: 'deferred-inactive' };
+    }
+
     try {
       await AsyncStorage.setItem(INITIAL_LOCATION_PERMISSION_ATTEMPTED_KEY, 'true');
     } catch (error) {
       return { ...deniedResult(error), initialPrompt: 'storage-error' };
+    }
+
+    if (!shouldRequest()) {
+      try {
+        await AsyncStorage.removeItem(INITIAL_LOCATION_PERMISSION_ATTEMPTED_KEY);
+      } catch (error) {
+        return { ...deniedResult(error), initialPrompt: 'storage-error' };
+      }
+      return { ...currentStatus, initialPrompt: 'deferred-inactive' };
     }
 
     const requestStatus = await requestForegroundLocationPermission();
@@ -119,4 +137,15 @@ export function requestInitialForegroundLocationPermission() {
   });
 
   return initialPermissionFlowInFlight;
+}
+
+export async function clearStoragePreservingInitialLocationPermission() {
+  const keys = await AsyncStorage.getAllKeys();
+  const removableKeys = keys.filter(
+    key => key !== INITIAL_LOCATION_PERMISSION_ATTEMPTED_KEY,
+  );
+
+  if (removableKeys.length > 0) {
+    await AsyncStorage.multiRemove(removableKeys);
+  }
 }

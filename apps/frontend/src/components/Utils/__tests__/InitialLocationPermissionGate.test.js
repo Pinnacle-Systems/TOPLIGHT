@@ -1,6 +1,5 @@
 jest.mock('react-native', () => ({
   AppState: {},
-  InteractionManager: {},
 }));
 
 jest.mock('../ForegroundLocationPermission', () => ({
@@ -11,9 +10,7 @@ const { startInitialLocationPermissionFlow } = require('../InitialLocationPermis
 
 const createHarness = (initialState = 'active') => {
   let onChange;
-  let interactionCallback;
   const remove = jest.fn();
-  const cancel = jest.fn();
   const requestPermission = jest.fn().mockResolvedValue({ level: 'denied' });
   const appState = {
     currentState: initialState,
@@ -23,16 +20,8 @@ const createHarness = (initialState = 'active') => {
       return { remove };
     }),
   };
-  const interactionManager = {
-    runAfterInteractions: jest.fn((callback) => {
-      interactionCallback = callback;
-      return { cancel };
-    }),
-  };
-
   return {
     appState,
-    interactionManager,
     requestPermission,
     activate() {
       appState.currentState = 'active';
@@ -42,51 +31,41 @@ const createHarness = (initialState = 'active') => {
       appState.currentState = 'background';
       onChange('background');
     },
-    finishInteractions() {
-      interactionCallback();
-    },
     remove,
-    cancel,
   };
 };
 
 describe('startInitialLocationPermissionFlow', () => {
-  test('waits for an active application before scheduling the prompt', () => {
+  test('waits for an active application before starting the prompt', () => {
     const harness = createHarness('background');
 
     const cleanup = startInitialLocationPermissionFlow(harness);
 
-    expect(harness.interactionManager.runAfterInteractions).not.toHaveBeenCalled();
-    harness.activate();
-    expect(harness.interactionManager.runAfterInteractions).toHaveBeenCalledTimes(1);
-    harness.finishInteractions();
-    expect(harness.requestPermission).toHaveBeenCalledTimes(1);
-    cleanup();
-  });
-
-  test('does not request permission if the app becomes inactive before interactions finish', () => {
-    const harness = createHarness('active');
-
-    const cleanup = startInitialLocationPermissionFlow(harness);
-    harness.background();
-    harness.finishInteractions();
-
     expect(harness.requestPermission).not.toHaveBeenCalled();
     harness.activate();
-    harness.finishInteractions();
     expect(harness.requestPermission).toHaveBeenCalledTimes(1);
     cleanup();
   });
 
-  test('cleanup removes the listener, cancels scheduled work and invalidates late callbacks', () => {
+  test('passes a live active-state guard to the asynchronous permission flow', () => {
     const harness = createHarness('active');
 
     const cleanup = startInitialLocationPermissionFlow(harness);
+    const options = harness.requestPermission.mock.calls[0][0];
+    expect(options.shouldRequest()).toBe(true);
+    harness.background();
+    expect(options.shouldRequest()).toBe(false);
     cleanup();
-    harness.finishInteractions();
+  });
+
+  test('cleanup removes the listener and invalidates the active-state guard', () => {
+    const harness = createHarness('active');
+
+    const cleanup = startInitialLocationPermissionFlow(harness);
+    const options = harness.requestPermission.mock.calls[0][0];
+    cleanup();
 
     expect(harness.remove).toHaveBeenCalledTimes(1);
-    expect(harness.cancel).toHaveBeenCalledTimes(1);
-    expect(harness.requestPermission).not.toHaveBeenCalled();
+    expect(options.shouldRequest()).toBe(false);
   });
 });
