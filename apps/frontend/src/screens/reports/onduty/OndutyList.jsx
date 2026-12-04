@@ -461,7 +461,7 @@ const OndutyList = ({ navigation }) => {
             </View>
             <View style={styles.employeeInfo}>
               <Text style={styles.employeeName} numberOfLines={1}>
-                {item.empname || 'Employee'}
+                {item.empname || 'Employee'} {item.idCard && `(${item.idCard})`}
               </Text>
               <Text style={styles.requestDate}>
                 Requested: {moment(item.docdate).format('DD MMM YYYY')}

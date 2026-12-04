@@ -261,24 +261,6 @@ export default function SettingsScreen() {
             <Text style={styles.clearCacheText}>Clear Cache</Text>
           </TouchableOpacity>
         </View>
-
-        {/* About */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>About Application</Text>
-
-          <View style={styles.settingItem}>
-            <View style={styles.settingLeft}>
-              <View style={[styles.iconCircle, styles.iconCircleBrand]}>
-                <MaterialIcons name="info-outline" size={22} color={theme.colors.brand} />
-              </View>
-              <View style={styles.settingTextWrap}>
-                <Text style={styles.settingName}>App Version</Text>
-                <Text style={styles.settingSubtext}>TOPLIGHT Enterprise Suite</Text>
-              </View>
-            </View>
-            <Text style={styles.versionText}>v2.0.0</Text>
-          </View>
-        </View>
       </ScrollView>
     </View>
   );

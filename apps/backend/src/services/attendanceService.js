@@ -46,6 +46,8 @@ async function resolvePunchTarget(req, res) {
       return null;
     }
 
+    console.log("Requester:",targetCompCode, requester);
+
     if (!requester.isAdmin) {
       const hasCompanyAccess = requester.companies.some(
         company => String(company.companyCode || "").trim().toUpperCase() === targetCompCode
