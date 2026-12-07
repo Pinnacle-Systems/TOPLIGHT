@@ -14,6 +14,23 @@ export async function getPermissionRequest(req, res) {
     const COMPCODE = String(req?.headers?.compcode || '').toUpperCase();
     if (hod) {
         try {
+            const requesterId = String(req?.headers?.idcard || '').trim();
+            const requester = requesterId
+                ? await prisma_Connector?.user?.findFirst({
+                    where: { idCard: requesterId },
+                    select: { level: true, isAdmin: true },
+                })
+                : null;
+            const canViewCompanyOnduties = Boolean(
+                requester?.isAdmin || String(requester?.level || '').toLowerCase() === 'admin'
+            );
+            const ondutyWhere = {
+                compCode: COMPCODE,
+                approvalStatus: 'pending',
+                create: 1,
+                ...(canViewCompanyOnduties ? {} : { OR: [{ hr }, { hod }] }),
+            };
+
             const result = await prisma_Connector?.permissionEntry?.findMany({
                 where: { approvalStatus: "pending", create: 1, OR: [{ hr: hr }, { hod }] },
                 include: {
@@ -31,7 +48,7 @@ export async function getPermissionRequest(req, res) {
             });
 
             const onduty_request = await prisma_Connector?.onduty?.findMany({
-                where: { approvalStatus: "pending", create: 1, OR: [{ hr: hr }, { hod }] },
+                where: ondutyWhere,
                 include: {
                     userData: { select: { email: true, userName: true, idCard: true } },
                     categoryData: { select: { id: true, name: true } },
@@ -44,7 +61,7 @@ export async function getPermissionRequest(req, res) {
                 const supervisorId = String(hod || hr || '').trim();
                 const supervisorUser = await prisma_Connector?.user?.findFirst({
                     where: { OR: [{ idCard: supervisorId }, { userName: supervisorId }] },
-                    select: { idCard: true, userName: true, level: true, companies: { select: { companyCode: true } } },
+                    select: { idCard: true, userName: true, level: true, isAdmin: true, companies: { select: { companyCode: true } } },
                 });
                 const sCard = supervisorUser?.idCard || supervisorId;
                 const sName = supervisorUser?.userName || supervisorId;
@@ -64,8 +81,11 @@ export async function getPermissionRequest(req, res) {
                 try {
                     conn = await getConnection();
                     if (conn) {
-                        const allAttItems = await fetchAttendanceApprovalItems(conn);
-                        if (sLevel === 'hr' || sLevel === 'admin' || !employees || employees.length === 0) {
+                        const allAttItems = await fetchAttendanceApprovalItems(conn, {
+                            COMPCODE,
+                            includeAll: canViewCompanyOnduties || supervisorUser?.isAdmin,
+                        });
+                        if (sLevel === 'hr' || sLevel === 'admin' || supervisorUser?.isAdmin || !employees || employees.length === 0) {
                             mappedAttendance = allAttItems;
                         } else {
                             const empCardSet = new Set(employees.map(e => String(e.idCard || '').trim()));

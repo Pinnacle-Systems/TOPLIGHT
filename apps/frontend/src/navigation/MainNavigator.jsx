@@ -14,6 +14,7 @@ const Stack = createNativeStackNavigator();
 export default function MainNavigator() {
     const { page: rolesOnPage, admin: isAdmin, loading } = useContext(Common_Context);
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const isAdminUser = isAdmin === 1 || isAdmin === true;
 
     // 1. Get list of allowed route keys based on API response
     const allowedKeys = useMemo(() => {
@@ -22,22 +23,38 @@ export default function MainNavigator() {
             .filter(role => role?.isdefault === 1 || role?.isdefault === true || role?.isdefault === '1' || role?.isdefault === 'true')
             .map(data => data?.link);
     }, [rolesOnPage]);
+    const hasAdminPageAssignments = isAdminUser && allowedKeys.length > 0;
+    const hasAssignedReportPage = allowedKeys.some(key => key === 'onduty_report' || key === 'ATTENDANCEREPORT');
 
     // 2. Filter the predefined APP_ROUTES
     const activeRoutes = useMemo(() => {
-        if (isAdmin === 1 || isAdmin === true) {
+        if (isAdminUser && !hasAdminPageAssignments) {
             return APP_ROUTES; // Admin gets access to all registered screens
+        }
+        if (hasAdminPageAssignments) {
+            return APP_ROUTES.filter(route =>
+                allowedKeys.includes(route.key) ||
+                route.key === 'HOME' ||
+                (route.key === 'report' && hasAssignedReportPage)
+            );
         }
         return APP_ROUTES.filter(route => 
             route.isDefault || allowedKeys.includes(route.key)
         );
-    }, [isAdmin, allowedKeys]);
+    }, [isAdminUser, hasAdminPageAssignments, hasAssignedReportPage, allowedKeys]);
     
     // Filter Sidebar tabs
     const filterSidebar = useMemo(() => {
-        if (isAdmin === 1 || isAdmin === true) return SidebarTabs;
+        if (isAdminUser && !hasAdminPageAssignments) return SidebarTabs;
+        if (hasAdminPageAssignments) {
+            return SidebarTabs.filter(tab =>
+                allowedKeys.includes(tab.path) ||
+                tab.path === 'HOME' ||
+                (tab.path === 'report' && hasAssignedReportPage)
+            );
+        }
         return SidebarTabs.filter(tab => allowedKeys.includes(tab.path) || tab.path === "HOME" || tab.path === "map");
-    }, [isAdmin, allowedKeys]);
+    }, [isAdminUser, hasAdminPageAssignments, hasAssignedReportPage, allowedKeys]);
 
     // 0. Show a loader while the RTK Query for roles is in flight
     if (loading) {

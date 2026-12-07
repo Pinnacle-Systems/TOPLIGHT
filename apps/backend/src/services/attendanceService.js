@@ -588,7 +588,8 @@ function formatHumanDuration(totalSeconds) {
 // ---------------------------------------------------------------------------
 // GET ATTENDANCE APPROVAL LIST FROM PSSATT
 // ---------------------------------------------------------------------------
-export async function fetchAttendanceApprovalItems(connection,{COMPCODE}) {
+export async function fetchAttendanceApprovalItems(connection, { COMPCODE, includeAll = false } = {}) {
+  const rowLimit = includeAll ? '' : 'WHERE ROWNUM <= 200';
   const sql = `
     SELECT 
       TO_CHAR(ATTDATE, 'YYYY-MM-DD') AS ATTDATE_STR,
@@ -609,7 +610,7 @@ export async function fetchAttendanceApprovalItems(connection,{COMPCODE}) {
         AND (APPROVAL_STATUS IS NULL OR LOWER(APPROVAL_STATUS) NOT IN ('approved', 'rejected'))
       ORDER BY ATTDATE DESC, ATTTIME DESC
     )
-    WHERE ROWNUM <= 200
+    ${rowLimit}
   `;
 
   const result = await connection.execute(sql);
@@ -720,11 +721,22 @@ export async function fetchAttendanceApprovalItems(connection,{COMPCODE}) {
 export async function getAttendanceApprovalList(req, res) {
   let connection;
   try {
-      const COMPCODE = String(req?.headers?.compcode).toUpperCase();
+    const COMPCODE = String(req?.headers?.compcode).toUpperCase();
+    const requesterId = String(req?.headers?.idcard || '').trim();
+    const requester = requesterId
+      ? await prisma_Connector.user.findFirst({
+        where: { idCard: requesterId },
+        select: { level: true, isAdmin: true },
+      })
+      : null;
+    const includeAll = Boolean(
+      requester?.isAdmin || String(requester?.level || '').toLowerCase() === 'admin'
+    );
+
     connection = await getConnection();
     if (!connection) return res.status(500).json({ status: 0, message: "Database connection failed", data: [] });
 
-    const data = await fetchAttendanceApprovalItems(connection,{COMPCODE:COMPCODE});
+    const data = await fetchAttendanceApprovalItems(connection, { COMPCODE, includeAll });
     return res.status(200).json({ status: 1, data });
   } catch (err) {
     logServiceError("AttendanceService:getAttendanceApprovalList", err, req);

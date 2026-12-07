@@ -132,8 +132,9 @@ const OndutyList = ({ navigation }) => {
 
   // Redux data
   const UserSelect = useSelector((state) => state?.UserDetails);
+  const reportUserId = UserSelect?.IDCARD || UserSelect?.UserId;
   const { data, isLoading, isFetching } = useGetHod_showable_dataQuery({ 
-    params: My_onduty ? { id: UserSelect?.UserId } : { hod: UserSelect?.UserId } 
+    params: My_onduty ? { id: reportUserId } : { hod: reportUserId }
   });
 
   // Derive available employees only from loaded onduty records (not all from DB query)

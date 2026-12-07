@@ -1,6 +1,13 @@
 export const filterAllowedCards = (cards, allowedPages, isAdmin) => {
-    // Admin sees all cards
-    if (isAdmin === 1 || isAdmin === true) return cards;
+    const hasSelectedPages = Array.isArray(allowedPages) && allowedPages.some(page =>
+        page.isdefault === 1 ||
+        page.isdefault === true ||
+        page.isdefault === '1' ||
+        page.isdefault === 'true'
+    );
+
+    // Keep the existing admin fallback when no pages have been assigned.
+    if ((isAdmin === 1 || isAdmin === true) && !hasSelectedPages) return cards;
     
     if (!allowedPages || !Array.isArray(allowedPages)) return [];
     

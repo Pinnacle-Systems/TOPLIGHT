@@ -390,65 +390,6 @@ function CompactRequestCard({
                         </View>
                     </View>
 
-                    {/* In Address & Out Address + Photo */}
-                    <View style={styles.addressSection}>
-                        <View style={styles.addressList}>
-                            {/* In Address */}
-                            <TouchableOpacity
-                                style={styles.addressRow}
-                                onPress={hasCoordinates ? openInMap : undefined}
-                                activeOpacity={hasCoordinates ? 0.7 : 1}
-                            >
-                                <View style={styles.locBadgeIn}>
-                                    <MaterialCommunityIcons name="map-marker" size={12} color="#FFFFFF" />
-                                </View>
-                                <View style={styles.addressTextContainer}>
-                                    <View style={styles.addressHeaderRow}>
-                                        <Text style={styles.addressLabel}>In Address</Text>
-                                        {hasCoordinates && (
-                                            <MaterialCommunityIcons name="open-in-new" size={11} color={theme.colors.brand} />
-                                        )}
-                                    </View>
-                                    <Text style={styles.addressValue} numberOfLines={2}>{inLocation}</Text>
-                                </View>
-                            </TouchableOpacity>
-
-                            {/* Out Address */}
-                            <TouchableOpacity
-                                style={styles.addressRow}
-                                onPress={hasOutCoordinates ? openOutMap : undefined}
-                                activeOpacity={hasOutCoordinates ? 0.7 : 1}
-                            >
-                                <View style={[styles.locBadgeOut, (!outLocationRaw && !hasOutCoordinates) && styles.locBadgeOutPending]}>
-                                    <MaterialCommunityIcons name="map-marker-check" size={12} color="#FFFFFF" />
-                                </View>
-                                <View style={styles.addressTextContainer}>
-                                    <View style={styles.addressHeaderRow}>
-                                        <Text style={styles.addressLabel}>Out Address</Text>
-                                        {hasOutCoordinates && (
-                                            <MaterialCommunityIcons name="open-in-new" size={11} color={theme.colors.brand} />
-                                        )}
-                                    </View>
-                                    <Text style={[styles.addressValue, (!outLocationRaw && !hasOutCoordinates) && styles.addressValueMuted]} numberOfLines={2}>
-                                        {outLocation}
-                                    </Text>
-                                </View>
-                            </TouchableOpacity>
-                        </View>
-
-                        {!!photoUri && (
-                            <TouchableOpacity
-                                style={styles.photoThumbContainer}
-                                onPress={() => onPreviewPhoto(photoUri)}
-                                activeOpacity={0.8}
-                            >
-                                <Image source={{ uri: photoUri }} style={styles.photoThumb} />
-                                <View style={styles.thumbBadge}>
-                                    <MaterialCommunityIcons name="magnify-plus-outline" size={12} color="#FFFFFF" />
-                                </View>
-                            </TouchableOpacity>
-                        )}
-                    </View>
 
                     {/* Reason snippet */}
                     {!!item?.others && item.others !== 'ONDUTY' && (
@@ -488,18 +429,6 @@ function CompactRequestCard({
                         <MaterialCommunityIcons name="close" size={16} color="#FFFFFF" />
                         <Text style={styles.btnRejectText}>Reject</Text>
                     </TouchableOpacity>
-
-                    {/* Map shortcut */}
-                    {(hasCoordinates || hasOutCoordinates) && (
-                        <TouchableOpacity
-                            style={styles.btnIcon}
-                            onPress={openMap}
-                            activeOpacity={0.7}
-                            accessibilityLabel="View location on map"
-                        >
-                            <MaterialCommunityIcons name="map-marker-radius-outline" size={18} color={theme.colors.brand} />
-                        </TouchableOpacity>
-                    )}
 
                     {/* Call shortcut */}
                     {!!phone && (

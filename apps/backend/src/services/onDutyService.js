@@ -95,10 +95,27 @@ export async function get__Onduty(req, res) {
   const hod = req.query?.hod;
   const id = req.query?.id;
   try {
+    const requesterId = String(req?.headers?.idcard || '').trim();
+    const requester = hod && requesterId
+      ? await prisma_Connector.user.findFirst({
+        where: { idCard: requesterId },
+        select: { level: true, isAdmin: true },
+      })
+      : null;
+    const canViewCompanyOnduties = Boolean(
+      requester?.isAdmin || String(requester?.level || '').toLowerCase() === 'admin'
+    );
+    let where;
+    if (!hod) {
+      where = { compCode: COMPCODE, userId: id, create: 1 };
+    } else if (canViewCompanyOnduties) {
+      where = { compCode: COMPCODE, create: 1 };
+    } else {
+      where = { compCode: COMPCODE, OR: [{ hod }, { hr: hod }], create: 1 };
+    }
+
     const result = await prisma_Connector.onduty.findMany({
-      where: hod
-        ? { compCode: COMPCODE, OR: [{ hod: hod }, { hr: hod }], create: 1 }
-        : { compCode: COMPCODE, userId: id, create: 1 },
+      where,
       include: {
         userData: { select: { userName: true, idCard: true } },
         createdByUser: { select: { userName: true, idCard: true } },

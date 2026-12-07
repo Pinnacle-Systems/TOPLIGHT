@@ -172,11 +172,25 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
     transform: [{ rotateZ: `${rotation.value}deg` }],
   }));
 
+  const hasSelectedRoleOnPage = Array.isArray(rolesOnPage) && rolesOnPage.some(
+    role =>
+      role?.isdefault === 1 ||
+      role?.isdefault === true ||
+      role?.isdefault === '1' ||
+      role?.isdefault === 'true',
+  );
+  const isAdminUser =
+    UserSelect?.isAdmin === 1 ||
+    UserSelect?.isAdmin === true ||
+    String(UserSelect?.level || '').toLowerCase() === 'admin';
   const isCompanyRestrictedLevel =
-    UserSelect?.isAdmin !== 1 &&
-    UserSelect?.isAdmin !== true &&
-    ['user', 'hod', 'hr'].includes(
-      String(UserSelect?.level || '').toLowerCase(),
+    (isAdminUser && hasSelectedRoleOnPage) ||
+    (
+      UserSelect?.isAdmin !== 1 &&
+      UserSelect?.isAdmin !== true &&
+      ['user', 'hod', 'hr'].includes(
+        String(UserSelect?.level || '').toLowerCase(),
+      )
     );
 
   // Data Fetches

@@ -66,14 +66,24 @@ const PageMaster_leave = ({ navigation }) => {
         navigation?.navigate(action);
     };
 
-    const filterCards = admin === 1 || admin === true
+    const isAdminUser = admin === 1 || admin === true;
+    const selectedRolePages = Array.isArray(page)
+        ? page.filter(role =>
+            role?.isdefault === 1 ||
+            role?.isdefault === true ||
+            role?.isdefault === '1' ||
+            role?.isdefault === 'true'
+        )
+        : [];
+    const hasAdminPageAssignments = isAdminUser && selectedRolePages.length > 0;
+    const filterCards = isAdminUser && !hasAdminPageAssignments
         ? cardLabels
         : AllowedTabs_Filter({
             tabs: cardLabels,
-            allowedTabs: page,
+            allowedTabs: hasAdminPageAssignments ? selectedRolePages : page,
             tabsPath_key: 'action',
             allowedTabspath_key: 'link',
-            condtion: 'isdefault',
+            condtion: hasAdminPageAssignments ? undefined : 'isdefault',
         });
 
     const styles = useMemo(() => createStyles(theme), [theme]);
