@@ -41,11 +41,8 @@ model User {
   hr                          String?
   level                       String                @default("user")
   permission                  PermissionEntry[]
-  verificationOtp             String?
-  expiresAt                   DateTime?
   createdAt                   DateTime?             @default(now())
   active                      Boolean               @default(true)
-  employeeId                  Int?
   companies                   CompanyCode[]
   isAllParty                  Boolean               @default(false)
   isAdmin                     Boolean               @default(false)

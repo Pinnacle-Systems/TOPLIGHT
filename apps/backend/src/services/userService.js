@@ -268,11 +268,12 @@ export async function get_fcm_token(req, res) {
 
 export async function get_refresh_token(req, res) {
 try {
-    
+    const keyPath = new URL('./../../fcm/serves-firebase.json', import.meta.url);
+    if (!fs.existsSync(keyPath)) return null;
 
     const scopes = ['https://www.googleapis.com/auth/firebase.messaging'];
     const key =  JSON.parse(
-        await readFile(new URL('./../../fcm/serves-firebase.json', import.meta.url))
+        await readFile(keyPath)
       );
     
     const jwtClient = new google.auth.JWT(

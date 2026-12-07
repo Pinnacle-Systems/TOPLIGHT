@@ -108,16 +108,16 @@ INSERT INTO `RoleOnPage` (`id`, `roleId`, `roleName`, `read`, `create`, `edit`, 
   (296, 8, 'HR@PSS', 1, 1, 1, 'att_approval', 1, 1);
 
 -- User (9 rows)
-INSERT IGNORE INTO `User` (`id`, `userName`, `pic`, `email`, `otpEmail`, `approval`, `password`, `idCard`, `roleId`, `otp`, `hod`, `hr`, `level`, `verificationOtp`, `expiresAt`, `createdAt`, `active`, `employeeId`, `isAllParty`, `isAdmin`, `fcm`) VALUES
-  (1, 'Admin', NULL, NULL, NULL, 'HOD', '$2b$10$Fpvd4Tg1OyvFI3z9KeYTueT8WBMauLRNhJAVUPFCfUNY68wXv4MfO', 'ADMIN001', NULL, NULL, NULL, NULL, 'admin', NULL, NULL, '2026-10-26 09:06:09.206', 1, NULL, 0, 1, ''),
-  (3, 'test', NULL, 'arun112002@123@gmail.com', 'arun112002@123@gmail.com', 'BOTH', '$2b$10$uewwGTzVw1vr6CI1K6R6Duh4Pbfwu.BSHKkzJR4d2yYYzK10ebXhm', '1448', 'USER@TLT', NULL, '100003', '100002', 'user', NULL, NULL, '2026-10-27 04:19:25.034', 1, NULL, 0, 0, ''),
-  (9, 'aravind1', NULL, '', '', 'BOTH', '$2b$10$Zh52AOG5zWF/j7T2qyY17OgzbipXMVfR5iSNKlhitMzDRS77HTDkq', '100003', 'HOD@PSS', NULL, '100003', '100005', 'hod', NULL, NULL, '2026-10-27 07:43:43.536', 1, NULL, 0, 0, ''),
-  (13, 'user1', NULL, 'user@gmail.com', 'user@gmail.com', 'BOTH', '$2b$10$oDXfpia79B6svZilkbNPwOTugDGle7Q/iHcbh0MilifLXEuOcrY6G', '383', 'USER@TLT', NULL, '16', '16', 'user', NULL, NULL, '2026-10-28 12:53:53.562', 1, NULL, 0, 0, ''),
-  (14, 'hod', NULL, NULL, '', 'BOTH', '$2b$10$7S9zeVQs2.75NSWNREczle4N2BFnx1tgrZp.goXQ6HKtMe0ROH3fC', '16', NULL, NULL, '16', '16', 'hod', NULL, NULL, '2026-10-28 12:55:01.794', 1, NULL, 0, 0, ''),
-  (15, 'siva', NULL, '', '', 'BOTH', '$2b$10$x7cdfHEyCC6oeAhyU93g9.V1E32ghjgIdh9rqTUojD2rwhJ95B/5K', '300', 'HOD@PSS', NULL, '100003', '100004', 'hod', NULL, NULL, '2026-10-29 05:38:33.479', 1, NULL, 0, 0, ''),
-  (16, 'hr_100004_1793337476087', NULL, NULL, NULL, 'HOD', NULL, '100004', NULL, NULL, NULL, NULL, 'hr', NULL, NULL, '2026-10-30 05:17:56.091', 1, NULL, 0, 0, ''),
-  (17, 'user2', NULL, '', '', 'BOTH', '$2b$10$CRm9gOrkRlPCctmZvJnxa.2AB1VpS6HlIIuh/zCvvYk2rVHj3NiW.', '181', 'USER@TLT', NULL, '300', '249', 'user', NULL, NULL, '2026-10-30 05:25:20.937', 1, NULL, 0, 0, ''),
-  (19, 'hr', NULL, NULL, '', 'HOD', '$2b$10$RSxrBZa7QFqT5L.eeXtikeYlin0mE8ghFZEP0IsQnd7rcmzGtn/42', '249', 'HR@PSS', NULL, NULL, NULL, 'hr', NULL, NULL, '2026-10-31 13:02:25.486', 1, NULL, 0, 0, '');
+INSERT IGNORE INTO `User` (`id`, `userName`, `pic`, `email`, `otpEmail`, `approval`, `password`, `idCard`, `roleId`, `otp`, `hod`, `hr`, `level`, `createdAt`, `active`, `isAllParty`, `isAdmin`, `fcm`) VALUES
+  (1, 'Admin', NULL, NULL, NULL, 'HOD', '$2b$10$Fpvd4Tg1OyvFI3z9KeYTueT8WBMauLRNhJAVUPFCfUNY68wXv4MfO', 'ADMIN001', NULL, NULL, NULL, NULL, 'admin', '2026-10-26 09:06:09.206', 1, 0, 1, ''),
+  (3, 'test', NULL, 'arun112002@123@gmail.com', 'arun112002@123@gmail.com', 'BOTH', '$2b$10$uewwGTzVw1vr6CI1K6R6Duh4Pbfwu.BSHkKzJR4d2yYYzK10ebXhm', '1448', 'USER@TLT', NULL, '100003', '100002', 'user', '2026-10-27 04:19:25.034', 1, 0, 0, ''),
+  (9, 'aravind1', NULL, '', '', 'BOTH', '$2b$10$Zh52AOG5zWF/j7T2qyY17OgzbipXMVfR5iSNKlhitMzDRS77HTDkq', '100003', 'HOD@PSS', NULL, '100003', '100005', 'hod', '2026-10-27 07:43:43.536', 1, 0, 0, ''),
+  (13, 'user1', NULL, 'user@gmail.com', 'user@gmail.com', 'BOTH', '$2b$10$oDXfpia79B6svZilkbNPwOTugDGle7Q/iHcbh0MilifLXEuOcrY6G', '383', 'USER@TLT', NULL, '16', '16', 'user', '2026-10-28 12:53:53.562', 1, 0, 0, ''),
+  (14, 'hod', NULL, NULL, '', 'BOTH', '$2b$10$7S9zeVQs2.75NSWNREczle4N2BFnx1tgrZp.goXQ6HKtMe0ROH3fC', '16', NULL, NULL, '16', '16', 'hod', '2026-10-28 12:55:01.794', 1, 0, 0, ''),
+  (15, 'siva', NULL, '', '', 'BOTH', '$2b$10$x7cdfHEyCC6oeAhyU93g9.V1E32ghjgIdh9rqTUojD2rwhJ95B/5K', '300', 'HOD@PSS', NULL, '100003', '100004', 'hod', '2026-10-29 05:38:33.479', 1, 0, 0, ''),
+  (16, 'hr_100004_1793337476087', NULL, NULL, NULL, 'HOD', NULL, '100004', NULL, NULL, NULL, NULL, 'hr', '2026-10-30 05:17:56.091', 1, 0, 0, ''),
+  (17, 'user2', NULL, '', '', 'BOTH', '$2b$10$CRm9gOrkRlPCctmZvJnxa.2AB1VpS6HlIIuh/zCvvYk2rVHj3NiW.', '181', 'USER@TLT', NULL, '300', '249', 'user', '2026-10-30 05:25:20.937', 1, 0, 0, ''),
+  (19, 'hr', NULL, NULL, '', 'HOD', '$2b$10$RSxrBZa7QFqT5L.eeXtikeYlin0mE8ghFZEP0IsQnd7rcmzGtn/42', '249', 'HR@PSS', NULL, NULL, NULL, 'hr', '2026-10-31 13:02:25.486', 1, 0, 0, '');
 
 -- CompanyCode (9 rows)
 INSERT INTO `CompanyCode` (`id`, `idCard`, `companyCode`, `gComp`, `companyId`) VALUES
