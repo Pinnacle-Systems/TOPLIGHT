@@ -20,6 +20,10 @@ import MasterSearchBar from './MasterSearchBar';
 import MasterItemCard from './MasterItemCard';
 import MasterFormModal from './MasterFormModal';
 import { useAppTheme } from '../../theme';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 export default function RoleMasterScreen({ navigation }) {
     const { theme } = useAppTheme();
@@ -30,6 +34,7 @@ export default function RoleMasterScreen({ navigation }) {
     // ── API Hooks ─────────────────────────────────────────────────────────────
     const {
         data: allRoles,
+        error: rolesError,
         isLoading,
         isFetching,
         refetch,
@@ -37,6 +42,8 @@ export default function RoleMasterScreen({ navigation }) {
     const [addRole_master] = useAddRole_masterMutation();
     const [update_Common] = useUpdate_CommonMutation();
     const [delete_Common] = useDelete_CommonMutation();
+
+    useRecordNewRelicQueryError('RoleMasterScreen.useGet_all_roleQuery', rolesError);
 
     // ── Local State ───────────────────────────────────────────────────────────
     const [modalVisible, setModalVisible] = useState(false);
@@ -119,6 +126,9 @@ export default function RoleMasterScreen({ navigation }) {
                     data: { active },
                     onlywhere: true,
                 });
+                if (result?.error) {
+                    recordNewRelicErrorEvent('RoleMasterScreen.updateRole', result.error);
+                }
                 if (result?.data?.status === 1) {
                     showMessage({ message: 'Updated', description: 'Role updated successfully.', type: 'success' });
                     closeModal();
@@ -135,6 +145,9 @@ export default function RoleMasterScreen({ navigation }) {
                         COMPCODE: UserSelect?.GCOMPCODE,
                     },
                 });
+                if (result?.error) {
+                    recordNewRelicErrorEvent('RoleMasterScreen.addRole', result.error);
+                }
                 if (result?.data?.status === 1) {
                     showMessage({ message: 'Added', description: `Role "${name.trim()}" created.`, type: 'success' });
                     closeModal();
@@ -144,6 +157,7 @@ export default function RoleMasterScreen({ navigation }) {
                 }
             }
         } catch (e) {
+            recordNewRelicErrorEvent('RoleMasterScreen.handleSubmit', e);
             showMessage({ message: 'Error', description: 'Something went wrong.', type: 'danger' });
         } finally {
             setIsSubmitting(false);
@@ -166,6 +180,9 @@ export default function RoleMasterScreen({ navigation }) {
                                 where: { id: item.id },
                                 onlywhere: true,
                             });
+                            if (result?.error) {
+                                recordNewRelicErrorEvent('RoleMasterScreen.deleteRole', result.error);
+                            }
                             if (result?.data?.status === 1) {
                                 showMessage({ message: 'Deleted', description: 'Role removed.', type: 'info' });
                                 refetch();
@@ -173,6 +190,7 @@ export default function RoleMasterScreen({ navigation }) {
                                 showMessage({ message: 'Error', description: 'Could not delete role.', type: 'danger' });
                             }
                         } catch (e) {
+                            recordNewRelicErrorEvent('RoleMasterScreen.deleteRole', e);
                             showMessage({ message: 'Error', description: 'Delete failed.', type: 'danger' });
                         }
                     },

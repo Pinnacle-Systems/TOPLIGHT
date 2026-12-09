@@ -110,58 +110,6 @@ GROUP BY C.COMPCODE`
         await connection.close()
     }
 }
-
-
-
-export async function chat(req, res) {
-    const compCode = String(req?.headers?.compcode).toUpperCase()
-    const chat_data = req?.body || {}
-    
-    try {
-        const chat_ = await prisma_Connector?.chat?.create({
-            data: { ...chat_data, compCode }
-        })
-
-        if (chat_?.id) {
-            res?.json({ status: 1, data: chat_ })
-        } else {
-            res?.json({ status: 0, data: {} })
-        }
-    } catch (err) {
-        logServiceError('CommonMastersService:chat', err, req);
-        console.log(err);
-        res?.json({ status: 0, data: {} })
-    }
-}
-
-
-
-
-export async function get_chat(req, res) {
-    const compCode = String(req?.headers?.compcode).toUpperCase()
-    const DEPARTMENT = req?.query?.DEPARTMENT
-    
-    try {
-        const chat_ = await prisma_Connector?.chat?.findMany({
-            where: {
-                compCode,
-                groupId: DEPARTMENT
-            },
-            include: { userData: true }
-        })
-
-        if (chat_) {
-            res?.json({ status: 1, data: chat_ })
-        } else {
-            res?.json({ status: 0, data: {} })
-        }
-    } catch (err) {
-        logServiceError('CommonMastersService:get_chat', err, req);
-        console.log(err);
-        res?.json({ status: 0, data: {} })
-    }
-}
-
 const getModel = (t) => {
     if (!t) return null;
     return prisma_Connector?.[t] ||
@@ -220,10 +168,6 @@ export async function delete_Common_Data(req, res) {
             }
 
             try {
-                // Remove dependent notifications
-                await prisma_Connector.notification.deleteMany({
-                    where: { OR: [{ senderId: userId }, { receiverId: userId }] }
-                }).catch(() => {});
 
                 // Remove company allocations and settings for this user's idCard
                 if (userRecord.idCard) {
@@ -348,7 +292,5 @@ export const getFinancialYears = get;
 export const getBuyers = getBuyer;
 export const getMonths = getMonthData;
 export const getCompanyCodesData = getCompCodeData;
-export const getChatMessages = get_chat;
-export const sendChatMessage = chat;
 export const deleteCommonData = delete_Common_Data;
 export const updateCommonData = Update_Common_Data_prisma;

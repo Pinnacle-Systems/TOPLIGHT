@@ -16,11 +16,12 @@ import ImageViewModal from '../../components/Modal/ImageViewModal';
 import { CustomNavigation } from '../../components/Utils/NavigationRef';
 import { Current_moment_dataformat } from '../../components/Utils/FormatedDate';
 import { useAppTheme } from '../../theme';
+import { useRecordNewRelicQueryError } from '../../utils/NewRelicLogger';
 
 export function UserProfileCard({ USER, picture, openCamera }) {
     const { theme } = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
-    const { data: data_IN } = useGetInQuery();
+    const { data: data_IN, error: onDutyError } = useGetInQuery();
     const UserSelect = useSelector((state) => state?.UserDetails);
     const [openImageModal, setOpenImageModal] = useState(false);
 
@@ -33,10 +34,12 @@ export function UserProfileCard({ USER, picture, openCamera }) {
         ? UserSelect?.userName
         : (USER?.userName || UserSelect?.userName);
 
-    const { data, isLoading, isError } = useGetUserBasicDetailsQuery(
+    const { data, error: userDetailsError, isLoading, isError } = useGetUserBasicDetailsQuery(
         { Idcard: resolvedIdcard },
         { skip: !resolvedIdcard }
     );
+    useRecordNewRelicQueryError('UserProfileCard.useGetInQuery', onDutyError);
+    useRecordNewRelicQueryError('UserProfileCard.useGetUserBasicDetailsQuery', userDetailsError);
 
     const EmployeeDetail = data?.data;
     const Onduty_IN = data_IN?.data;

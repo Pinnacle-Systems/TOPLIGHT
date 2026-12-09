@@ -17,6 +17,10 @@ import LinearGradient from 'react-native-linear-gradient';
 import CustomizeProfile_Higher_Pos from './CustomizeProfileHigherPos';
 import { useSelector } from 'react-redux';
 import { useAppTheme } from '../../theme';
+import {
+  recordNewRelicErrorEvent,
+  useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 const W = Dimensions.get('window').width;
@@ -55,7 +59,15 @@ const buildApexHTML = (id, optionsJson, height = 300, theme) => `
       options.chart.foreColor = '${theme?.colors?.textSecondary || '#475569'}';
       const chart = new ApexCharts(document.querySelector('#${id}'), options);
       chart.render();
-    } catch(e) { document.body.innerHTML = '<p style="color:red;padding:10px">Chart error: '+e.message+'</p>'; }
+    } catch(e) {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          type: 'chartError',
+          error: e.message || 'Chart rendering failed'
+        }));
+      }
+      document.body.innerHTML = '<p style="color:red;padding:10px">Chart error: '+e.message+'</p>';
+    }
   </script>
 </body>
 </html>`;
@@ -149,11 +161,35 @@ export  function TopManagement({ navigation }) {
   const UserId = useSelector((state) => state?.UserDetails);
 
   // ── Data Queries ─────────────────────────────────────────────────────────
-  const { data: salaryData, refetch: refetchSalary }         = useGetYearWiseToTSalaryQuery(undefined, { pollingInterval: 60000, refetchOnMountOrArgChange: true });
-  const { data: genderData, refetch: refetchGender }         = useGetgendercountQuery({ params: { COMPCODE: UserId?.GCOMPCODE } }, { pollingInterval: 60000, refetchOnMountOrArgChange: true });
-  const { data: headData, refetch: refetchHead }             = useGetTotalHeadCountQuery({ dep: '' }, { pollingInterval: 30000, refetchOnMountOrArgChange: true });
-  const { data: attData, refetch: refetchAtt }               = useGetDepWise_gender_attenceQuery({ dep: '' }, { pollingInterval: 15000, refetchOnMountOrArgChange: true });
-  const { data: liveUsers, refetch: refetchLive }            = useGet_live_userQuery(undefined, { pollingInterval: 10000, refetchOnMountOrArgChange: true });
+  const { data: salaryData, error: salaryError, refetch: refetchSalary }         = useGetYearWiseToTSalaryQuery(undefined, { pollingInterval: 60000, refetchOnMountOrArgChange: true });
+  const { data: genderData, error: genderError, refetch: refetchGender }         = useGetgendercountQuery({ params: { COMPCODE: UserId?.GCOMPCODE } }, { pollingInterval: 60000, refetchOnMountOrArgChange: true });
+  const { data: headData, error: headError, refetch: refetchHead }             = useGetTotalHeadCountQuery({ dep: '' }, { pollingInterval: 30000, refetchOnMountOrArgChange: true });
+  const { data: attData, error: attendanceError, refetch: refetchAtt }               = useGetDepWise_gender_attenceQuery({ dep: '' }, { pollingInterval: 15000, refetchOnMountOrArgChange: true });
+  const { data: liveUsers, error: liveUsersError, refetch: refetchLive }            = useGet_live_userQuery(undefined, { pollingInterval: 10000, refetchOnMountOrArgChange: true });
+  useRecordNewRelicQueryError('TopManagement.useGetYearWiseToTSalaryQuery', salaryError);
+  useRecordNewRelicQueryError('TopManagement.useGetgendercountQuery', genderError);
+  useRecordNewRelicQueryError('TopManagement.useGetTotalHeadCountQuery', headError);
+  useRecordNewRelicQueryError('TopManagement.useGetDepWise_gender_attenceQuery', attendanceError);
+  useRecordNewRelicQueryError('TopManagement.useGet_live_userQuery', liveUsersError);
+  const handleChartMessage = useCallback((event) => {
+    try {
+      const message = JSON.parse(event.nativeEvent.data);
+      if (message?.type === 'chartError') {
+        recordNewRelicErrorEvent(
+          'TopManagement.webViewChart',
+          new Error(message.error || 'Chart rendering failed'),
+        );
+      }
+    } catch (error) {
+      recordNewRelicErrorEvent('TopManagement.handleChartMessage', error);
+    }
+  }, []);
+  const handleChartLoadError = useCallback(() => {
+    recordNewRelicErrorEvent(
+      'TopManagement.webViewLoad',
+      new Error('Management dashboard chart WebView failed to load'),
+    );
+  }, []);
 
   // ── Pull-to-refresh ──────────────────────────────────────────────────────
   const onRefresh = useCallback(async () => {
@@ -361,7 +397,14 @@ export  function TopManagement({ navigation }) {
                 style={{ flex: 1 }}
                 onLoadStart={() => setIsLoading(true)}
                 onLoadEnd={() => setIsLoading(false)}
-                onError={() => setIsLoading(false)}
+                onError={() => {
+                  recordNewRelicErrorEvent(
+                    'TopManagement.salaryTrendWebViewLoad',
+                    new Error('Salary trend chart WebView failed to load'),
+                  );
+                  setIsLoading(false);
+                }}
+                onMessage={handleChartMessage}
                 scrollEnabled={false}
                 javaScriptEnabled
               />
@@ -375,7 +418,7 @@ export  function TopManagement({ navigation }) {
                 <Text style={styles.sub}>Donut Chart</Text>
                 <View style={{ height: 220 }}>
                   <WebView key={`gender-donut-${totalMale}-${totalFemale}`} originWhitelist={['*']} source={{ html: DonutChart_HTML }}
-                    style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled />
+                    style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled onMessage={handleChartMessage} onError={handleChartLoadError} />
                 </View>
               </View>
             </View>
@@ -384,7 +427,7 @@ export  function TopManagement({ navigation }) {
             <SectionHeader title="Attendance Analysis" icon="calendar-check" />
             <ChartCard title="Present vs Absent" subtitle="Gender-wise breakdown">
               <WebView key={`pa-breakdown-${totalPresent}-${totalAbsent}`} originWhitelist={['*']} source={{ html: PresentAbsentChart_HTML }}
-                style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled />
+                style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled onMessage={handleChartMessage} onError={handleChartLoadError} />
             </ChartCard>
 
             {/* ── Attendance Rate Radial ── */}
@@ -394,7 +437,7 @@ export  function TopManagement({ navigation }) {
                 <Text style={styles.sub}>Today • Real-time Status</Text>
                 <View style={{ height: 200 }}>
                   <WebView key={`attendance-radial-${attendanceRate}`} originWhitelist={['*']} source={{ html: RadialChart_HTML }}
-                    style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled />
+                    style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled onMessage={handleChartMessage} onError={handleChartLoadError} />
                 </View>
                 {/* Stats below radial */}
                 <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: 8. }}>
@@ -424,7 +467,7 @@ export  function TopManagement({ navigation }) {
                 <Text style={styles.sub}>{liveCount > 0 ? 'Users currently on duty' : 'No active sessions'}</Text>
                 <View style={{ height: 120 }}>
                   <WebView key={`live-onduty-${liveCount}`} originWhitelist={['*']} source={{ html: OnDutyLive_HTML }}
-                    style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled />
+                    style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled onMessage={handleChartMessage} onError={handleChartLoadError} />
                 </View>
                 {/* Active user chips */}
                 <View style={{ flexWrap: 'wrap', flexDirection: 'row', gap: 4, marginTop: 8 }}>
@@ -448,7 +491,7 @@ export  function TopManagement({ navigation }) {
             <SectionHeader title="Department Headcount" icon="office-building-outline" />
             <ChartCard title="Department-wise Strength" subtitle="Horizontal bar chart" height={270}>
               <WebView key={`dept-strength-${deptValues.length}-${deptValues[0] || ''}`} originWhitelist={['*']} source={{ html: BarChart_HTML }}
-                style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled />
+                style={{ flex: 1 }} scrollEnabled={false} javaScriptEnabled onMessage={handleChartMessage} onError={handleChartLoadError} />
             </ChartCard>
 
           </ScrollView>

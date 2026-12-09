@@ -6,6 +6,7 @@ import moment from 'moment';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useGet_leavesQuery } from '../../../../store/api/LeaveApi';
 import { useAppTheme } from '../../../../theme';
+import { useRecordNewRelicQueryError } from '../../../../utils/NewRelicLogger';
 
 const LeaveReport = ({ UserId }) => {
   const { theme } = useAppTheme();
@@ -18,11 +19,12 @@ const LeaveReport = ({ UserId }) => {
   const [showFromDatePicker, setShowFromDatePicker] = useState(false);
   const [showToDatePicker, setShowToDatePicker] = useState(false);
 
-  const { data: leaveData, loading, refetch } = useGet_leavesQuery({
+  const { data: leaveData, error: leaveError, loading, refetch } = useGet_leavesQuery({
     fromdate: moment(fromDate).format("DD-MM-YYYY"),
     todate: moment(toDate).format("DD-MM-YYYY"),
     Idcard: UserId
   });
+  useRecordNewRelicQueryError('LeaveReport.useGet_leavesQuery', leaveError);
 
   const handleDateChange = (event, selectedDate, type) => {
     if (event.type === 'set') {

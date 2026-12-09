@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import 'newrelic';
 import http from 'http';
 import { initializeDns } from './src/config/dnsConfig.js';
 import { prisma_Connector } from './src/config/prismaConfig.js';

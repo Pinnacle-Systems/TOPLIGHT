@@ -27,22 +27,23 @@ const PageMaster_leave = ({ navigation }) => {
         : (width - (HORIZONTAL_PADDING * 2) - CARD_GAP) / 2;
 
     const cardLabels = useMemo(() => [
-        {
-            label: 'Leave Report',
-            action: 'leave_report',
-            icon: 'calendar-text-outline',
-            color: '#10b981',
-            softColor: '#ecfdf5',
-            description: 'Leave history, balance & logs',
-        },
-        {
-            label: 'Permission Report',
-            action: 'per_report',
-            icon: 'account-clock-outline',
-            color: '#7c3aed',
-            softColor: '#f5f3ff',
-            description: 'Hourly permission requests log',
-        },
+        // Hide these two modules for feature release (routes leave_report and per_report are disabled in routes.js)
+        // {
+        //     label: 'Leave Report',
+        //     action: 'leave_report',
+        //     icon: 'calendar-text-outline',
+        //     color: '#10b981',
+        //     softColor: '#ecfdf5',
+        //     description: 'Leave history, balance & logs',
+        // },
+        // {
+        //     label: 'Permission Report',
+        //     action: 'per_report',
+        //     icon: 'account-clock-outline',
+        //     color: '#7c3aed',
+        //     softColor: '#f5f3ff',
+        //     description: 'Hourly permission requests log',
+        // },
         {
             label: 'Onduty Report',
             action: 'onduty_report',
@@ -59,7 +60,7 @@ const PageMaster_leave = ({ navigation }) => {
             softColor: '#eff6ff',
             description: 'Daily attendance entry & register',
         },
-    ], [theme]);
+    ], []);
 
     const handleClick = (label, action) => {
         setSelectedCard(label);

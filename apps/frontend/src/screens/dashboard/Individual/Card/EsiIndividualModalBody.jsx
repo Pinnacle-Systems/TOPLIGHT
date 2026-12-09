@@ -5,6 +5,7 @@ import { EsiandPFBodyStyle } from '../Style/EsiPfStyle'
 import CustomText from '../../../../components/Text/CustomText'
 import { useGetESIQuery } from '../../../../store/api/dashboardApi'
 import { YearMonthRadio } from '../Widget/YearMonthRadio'
+import { useRecordNewRelicQueryError } from '../../../../utils/NewRelicLogger'
 
 
 function EsiIndividualModalBody({CurrentESIAmt,CurrentYearandMonth,UserId}) {
@@ -27,6 +28,7 @@ function EsiIndividualModalBody({CurrentESIAmt,CurrentYearandMonth,UserId}) {
     const {data:esidata,error:err}=useGetESIQuery({params:{
       Idcard:UserId,payperiod:esiMonth  &&  esiyear ? esiMonth+" "+esiyear : CurrentYearandMonth,type:mory
     }}) 
+    useRecordNewRelicQueryError('EsiIndividualModalBody.useGetESIQuery', err)
 
    
     const esidataOnMonth= mory=="Y" ?  esidata?.data?.reduce(function (acc, obj) { return {esi:acc.esi + obj.esi} }, {esi:0}) : esidata?.data ? esidata?.data[0] : {} 

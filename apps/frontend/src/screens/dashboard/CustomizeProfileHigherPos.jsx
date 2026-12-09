@@ -8,6 +8,7 @@ import CameraModal from '../../components/Modal/CameraModal'
 import { useGetLastMonthSalaryQuery } from '../../store/api/dashboardApi'
 import { NumbertoCurrency } from '../../components/Utils/NumberToCurrency'
 import { useAppTheme } from '../../theme'
+import { useRecordNewRelicQueryError } from '../../utils/NewRelicLogger'
 
 const createSalaryStyles = theme => StyleSheet.create({
     SalaryContainer:{
@@ -41,7 +42,8 @@ function CustomizeProfile_Higher_Pos({UserId}) {
 
     const [isCameraModal,setisCameraModel]=useState(false)
     const [profilepicture,setprofilepicture]=useState("")
-    const {data:LastMonthSalary}=useGetLastMonthSalaryQuery({Idcard:UserId?.UserId})
+    const {data:LastMonthSalary,error:salaryError}=useGetLastMonthSalaryQuery({Idcard:UserId?.UserId})
+    useRecordNewRelicQueryError('CustomizeProfileHigherPos.useGetLastMonthSalaryQuery', salaryError)
     const LastMonthSalaryAmount=NumbertoCurrency(LastMonthSalary?.data?.salary || 0)
   return (
     <>

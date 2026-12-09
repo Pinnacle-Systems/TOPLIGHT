@@ -18,6 +18,10 @@ import { Dropdown } from '../../../components/reusable_components/Inputs';
 import FloatingButton from '../../../components/Buttons/Buttons';
 import CustomDataTable from '../../../components/Utils/CommonDataTable';
 import { useAppTheme } from '../../../theme';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../../utils/NewRelicLogger';
 
 export default function RoleAllocation() {
     const { theme } = useAppTheme();
@@ -34,11 +38,14 @@ export default function RoleAllocation() {
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const slideAnim = useRef(new Animated.Value(20)).current;
 
-    const { data: get_created_roles, refetch: userRefetch } = useGetCreatedRolesOnPageQuery();
-    const { data: all_Role_names, refetch: refetchCreatedRoles } = useGet_all_roleQuery();
+    const { data: get_created_roles, error: createdRolesError, refetch: userRefetch } = useGetCreatedRolesOnPageQuery();
+    const { data: all_Role_names, error: rolesError, refetch: refetchCreatedRoles } = useGet_all_roleQuery();
     const [createUserOnRole, { isLoading: isCreating }] = useCreateRoleOnPageMutation();
     const [updateUserOnRole, { isLoading: isUpdating }] = useUpdateRoleOnPageMutation();
     const [delete_row] = useDelete_CommonMutation();
+
+    useRecordNewRelicQueryError('RoleAllocation.useGetCreatedRolesOnPageQuery', createdRolesError);
+    useRecordNewRelicQueryError('RoleAllocation.useGet_all_roleQuery', rolesError);
 
     const isBusy = isSubmitting || isCreating || isUpdating;
 
@@ -59,6 +66,7 @@ export default function RoleAllocation() {
                     setUsername(JSON.parse(storedUser)?.userName);
                 }
             } catch (err) {
+                recordNewRelicErrorEvent('RoleAllocation.fetchUsername', err);
                 console.error("Error fetching username from storage:", err);
             }
         };
@@ -84,6 +92,9 @@ export default function RoleAllocation() {
     const deletedfun = async (id) => {
         try {
             const delete_Data = await delete_row({ table: 'role', where: { id: id.id } });
+            if (delete_Data?.error) {
+                recordNewRelicErrorEvent('RoleAllocation.deletedfun', delete_Data.error);
+            }
             const res = delete_Data?.data;
             if (res?.status == 1) {
                 showMessage({
@@ -95,6 +106,7 @@ export default function RoleAllocation() {
                 refetchCreatedRoles();
             }
         } catch (err) {
+            recordNewRelicErrorEvent('RoleAllocation.deletedfun', err);
             console.error("Delete role error:", err);
         }
     };
@@ -234,6 +246,7 @@ export default function RoleAllocation() {
                 });
             }
         } catch (error) {
+            recordNewRelicErrorEvent('RoleAllocation.saveRole', error);
             console.error("Save role error:", error);
             const errorMsg = error?.data?.message || error?.message || 'Failed to save role';
             Toast.show({
@@ -280,6 +293,7 @@ export default function RoleAllocation() {
                 setPermissions({});
             }
         } catch (error) {
+            recordNewRelicErrorEvent('RoleAllocation.handleEdit', error);
             Toast.show({
                 type: 'error',
                 text1: 'Failed to load role data',

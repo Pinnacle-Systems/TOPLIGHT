@@ -1,4 +1,4 @@
-import React, { useState, useContext, useCallback, useMemo } from 'react';
+import React, { useState, useContext, useCallback, useMemo, useEffect } from 'react';
 import {
     View,
     Text,
@@ -26,6 +26,10 @@ import EmployeeAttendanceList from './EmployeeAttendanceList';
 import { useAppTheme } from '../../theme';
 import { buildSelfAttendancePunchPayload } from './attendancePunchPayload';
 import { getAttendancePunchErrorMessage } from './attendancePunchError';
+import {
+    recordNewRelicErrorEvent,
+    setNewRelicUserContext,
+} from '../../utils/NewRelicLogger';
 
 const { width } = Dimensions.get('window');
 const formatTime = (t) => t || '--:--';
@@ -52,8 +56,18 @@ export default function AttendanceScreen() {
     const [activeTab, setActiveTab] = useState('SELF');
     const [isPunching, setIsPunching] = useState(false);
 
+    useEffect(() => {
+        setNewRelicUserContext(Boolean(userIdcard));
+    }, [userIdcard]);
+
     // ── API ─────────────────────────────────────────────────────────────────────
-    const { data: statusData, isFetching: statusFetching, refetch: refetchStatus } =
+    const {
+        data: statusData,
+        isFetching: statusFetching,
+        isError: statusHasError,
+        error: statusError,
+        refetch: refetchStatus,
+    } =
         useGetAttendanceStatusQuery();
     const {
         data: employeeAttendanceData,
@@ -69,6 +83,18 @@ export default function AttendanceScreen() {
     const [punchIn] = usePunchInMutation();
     const [punchOut] = usePunchOutMutation();
     const refreshActiveTab = activeTab === 'EMPLOYEE' ? refetchEmployees : refetchStatus;
+
+    useEffect(() => {
+        if (!statusHasError) return;
+
+        recordNewRelicErrorEvent('AttendanceScreen.useGetAttendanceStatusQuery', statusError);
+    }, [statusHasError, statusError, userIdcard]);
+
+    useEffect(() => {
+        if (!employeeAttendanceHasError) return;
+
+        recordNewRelicErrorEvent('AttendanceScreen.useGetEmployeeIdsWithAttQuery', employeeAttendanceError);
+    }, [employeeAttendanceHasError, employeeAttendanceError, userIdcard, canManageEmployees]);
 
     const attendanceStatus = statusData?.data;
     const status = (attendanceStatus?.status || attendanceStatus?.STATUS || '').toUpperCase();
@@ -92,9 +118,14 @@ export default function AttendanceScreen() {
                 });
                 refetchStatus();
             } else {
+                recordNewRelicErrorEvent(
+                    'AttendanceScreen.handlePunch.response',
+                    new Error('Attendance API returned a non-success response'),
+                );
                 Alert.alert('Attendance', res?.message || 'Action failed. Please retry.');
             }
         } catch (err) {
+            recordNewRelicErrorEvent('AttendanceScreen.handlePunch', err);
             // TEMP DEBUG: remove after diagnosing the punch error
             console.log('[Attendance punch ERROR]', JSON.stringify(err));
             showMessage({

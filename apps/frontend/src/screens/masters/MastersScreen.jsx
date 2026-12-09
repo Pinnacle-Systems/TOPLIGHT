@@ -20,6 +20,7 @@ import PermissionMasterScreen from './PermissionMasterScreen';
 import RoleMasterScreen from './RoleMasterScreen';
 import { MASTER_TABS } from './MasterConfig';
 import { useAppTheme } from '../../theme';
+import { useRecordNewRelicQueryError } from '../../utils/NewRelicLogger';
 
 export default function MastersScreen() {
     const { theme } = useAppTheme();
@@ -33,9 +34,13 @@ export default function MastersScreen() {
     const [selectedTab, setSelectedTab] = useState(initialTab);
 
     // ── Live Query Counts for Overview ─────────────────────────────────────────
-    const { data: ondutyData } = useGet_all_Onduty_reasonQuery();
-    const { data: permissionData } = useGet_all_Permission_reasonQuery();
-    const { data: rolesData } = useGet_all_roleQuery({ where: UserSelect?.GCOMPCODE });
+    const { data: ondutyData, error: ondutyError } = useGet_all_Onduty_reasonQuery();
+    const { data: permissionData, error: permissionError } = useGet_all_Permission_reasonQuery();
+    const { data: rolesData, error: rolesError } = useGet_all_roleQuery({ where: UserSelect?.GCOMPCODE });
+
+    useRecordNewRelicQueryError('MastersScreen.useGet_all_Onduty_reasonQuery', ondutyError);
+    useRecordNewRelicQueryError('MastersScreen.useGet_all_Permission_reasonQuery', permissionError);
+    useRecordNewRelicQueryError('MastersScreen.useGet_all_roleQuery', rolesError);
 
     const ondutyCount = ondutyData?.data?.length || 0;
     const permissionCount = permissionData?.data?.length || 0;

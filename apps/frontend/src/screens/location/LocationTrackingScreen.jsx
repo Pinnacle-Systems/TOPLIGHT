@@ -22,6 +22,10 @@ import {
 } from '../../store/api/OndutyApi';
 import { useAppTheme } from '../../theme';
 import socket from '../../utils/Socket';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 const isValidPoint = point =>
     Number.isFinite(Number(point?.latitude)) &&
@@ -107,8 +111,15 @@ export default function LocationTrackingScreen() {
     const [employeeFilter, setEmployeeFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('live');
 
-    const { data: staffResponse, isLoading: staffLoading, isError: staffError, refetch } =
+    const {
+        data: staffResponse,
+        error: staffQueryError,
+        isLoading: staffLoading,
+        isError: staffError,
+        refetch,
+    } =
         useGet_tracking_usersQuery();
+    useRecordNewRelicQueryError('LocationTrackingScreen.useGet_tracking_usersQuery', staffQueryError);
     const staff = useMemo(() => staffResponse?.data || [], [staffResponse?.data]);
 
     const handleModeChange = (newMode) => {
@@ -247,6 +258,7 @@ export default function LocationTrackingScreen() {
 
     const {
         data: liveResponse,
+        error: liveQueryError,
         isLoading: liveLoading,
         isFetching: liveFetching,
         isError: liveError,
@@ -255,11 +267,13 @@ export default function LocationTrackingScreen() {
         { userId: selectedUserId },
         { skip: mode !== 'live' || !selectedUserId || !isSelectedLive, pollingInterval: 10000 },
     );
+    useRecordNewRelicQueryError('LocationTrackingScreen.useGet_live_locationQuery', liveQueryError);
     const livePoint = socketPoint || (Array.isArray(liveResponse) ? liveResponse.find(isValidPoint) : null);
 
     const historyDate = moment(date).format('YYYY-MM-DD');
     const {
         data: historyResponse,
+        error: historyQueryError,
         isLoading: historyLoading,
         isFetching: historyFetching,
         isError: historyError,
@@ -268,6 +282,7 @@ export default function LocationTrackingScreen() {
         { date: historyDate, userId: selectedUserId },
         { skip: mode !== 'history' || !selectedUserId },
     );
+    useRecordNewRelicQueryError('LocationTrackingScreen.useGet_history_locationQuery', historyQueryError);
 
     const availableDates = useMemo(
         () => historyResponse?.availableDates || [],
@@ -303,20 +318,26 @@ export default function LocationTrackingScreen() {
             if (!staffLoading && typeof refetch === 'function') {
                 refetch();
             }
-        } catch (_) {}
+        } catch (error) {
+            recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.staff', error);
+        }
 
         if (mode === 'live' && selectedUserId && isSelectedLive) {
             try {
                 if (!liveLoading && typeof refreshLive === 'function') {
                     refreshLive();
                 }
-            } catch (_) {}
+            } catch (error) {
+                recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.live', error);
+            }
         } else if (mode === 'history' && selectedUserId) {
             try {
                 if (!historyLoading && typeof refreshHistory === 'function') {
                     refreshHistory();
                 }
-            } catch (_) {}
+            } catch (error) {
+                recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.history', error);
+            }
         }
     }, [mode, selectedUserId, isSelectedLive, staffLoading, liveLoading, historyLoading, refetch, refreshLive, refreshHistory]);
 
@@ -356,6 +377,7 @@ export default function LocationTrackingScreen() {
         try {
             await Linking.openURL(url);
         } catch (error) {
+            recordNewRelicErrorEvent('LocationTrackingScreen.openMapApp', error);
             console.error('[LocationTracking] Unable to open map link:', error);
         }
     };

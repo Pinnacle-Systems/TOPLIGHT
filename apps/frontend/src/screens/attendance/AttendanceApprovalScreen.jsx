@@ -1,11 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
-    Animated,
     FlatList,
     Linking,
     Modal,
-    PanResponder,
     Platform,
     RefreshControl,
     StyleSheet,
@@ -24,7 +22,12 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useGetEmployeeIdsWithAttQuery } from '../../store/api/userApi';
 import { useGetAttendanceApprovalListQuery, useRequestAttendance_ApprovalMutation } from '../../store/api/attendanceApi';
 import { useAppTheme } from '../../theme';
+import SwipeableCard from '../../components/common/SwipeableCard';
 import socket from '../../utils/Socket';
+import {
+    recordNewRelicErrorEvent,
+    setNewRelicUserContext,
+} from '../../utils/NewRelicLogger';
 
 const formatTimeIST = (val) => {
     if (!val || val === '--:--' || val === '-' || val === 'null' || val === 'undefined') return '--:--';
@@ -96,84 +99,6 @@ const formatDisplayDate = (d) => {
     return m.format('DD MMM YYYY');
 };
 
-// ── Swipeable Container Component ───────────────────────────────────────────
-function SwipeableCard({ children, onSwipeRight, onSwipeLeft, disabled, styles }) {
-    const panX = useRef(new Animated.Value(0)).current;
-    const threshold = 95;
-
-    const panResponder = useMemo(
-        () =>
-            PanResponder.create({
-                onStartShouldSetPanResponder: () => false,
-                onMoveShouldSetPanResponder: (_, gestureState) => {
-                    if (disabled) return false;
-                    return (
-                        Math.abs(gestureState.dx) > 18 &&
-                        Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-                    );
-                },
-                onPanResponderMove: (_, gestureState) => {
-                    panX.setValue(Math.max(-140, Math.min(140, gestureState.dx)));
-                },
-                onPanResponderRelease: (_, gestureState) => {
-                    if (gestureState.dx > threshold) {
-                        Animated.timing(panX, {
-                            toValue: 140,
-                            duration: 140,
-                            useNativeDriver: true,
-                        }).start(() => {
-                            onSwipeRight?.();
-                            Animated.spring(panX, {
-                                toValue: 0,
-                                bounciness: 4,
-                                useNativeDriver: true,
-                            }).start();
-                        });
-                    } else if (gestureState.dx < -threshold) {
-                        Animated.timing(panX, {
-                            toValue: -140,
-                            duration: 140,
-                            useNativeDriver: true,
-                        }).start(() => {
-                            onSwipeLeft?.();
-                            Animated.spring(panX, {
-                                toValue: 0,
-                                bounciness: 4,
-                                useNativeDriver: true,
-                            }).start();
-                        });
-                    } else {
-                        Animated.spring(panX, {
-                            toValue: 0,
-                            bounciness: 5,
-                            useNativeDriver: true,
-                        }).start();
-                    }
-                },
-            }),
-        [disabled, onSwipeRight, onSwipeLeft, styles],
-    );
-
-    return (
-        <View style={styles.swipeContainer}>
-            <View style={[styles.swipeAction, styles.swipeApprove]}>
-                <MaterialCommunityIcons name="check-bold" size={24} color="#FFFFFF" />
-                <Text style={styles.swipeActionText}>Approve</Text>
-            </View>
-            <View style={[styles.swipeAction, styles.swipeReject]}>
-                <Text style={styles.swipeActionText}>Reject</Text>
-                <MaterialCommunityIcons name="close-thick" size={24} color="#FFFFFF" />
-            </View>
-            <Animated.View
-                style={[styles.swipeForeground, { transform: [{ translateX: panX }] }]}
-                {...panResponder.panHandlers}
-            >
-                {children}
-            </Animated.View>
-        </View>
-    );
-}
-
 // ── Attendance Item Card ────────────────────────────────────────────────────
 function AttendanceCard({
     item,
@@ -241,7 +166,6 @@ function AttendanceCard({
             disabled={isBusy}
             onSwipeRight={onApprove}
             onSwipeLeft={onReject}
-            styles={styles}
         >
             <View style={styles.card}>
                 {/* 1. Header: Avatar + Employee Name + ID + Department + Date + Status Badge */}
@@ -405,12 +329,17 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
     const [rejectReasonError, setRejectReasonError] = useState(false);
 
     const userIdcard = user?.IDCARD || user?.UserId || user?.Id;
-    const isHodOrHr = user?.IDCARD == user?.hod || user?.IDCARD == user?.hr || user?.level != 'user';
+
+    useEffect(() => {
+        setNewRelicUserContext(Boolean(userIdcard));
+    }, [userIdcard]);
 
     const {
         data: attendanceApprovalData,
         isFetching,
         isLoading,
+        isError: approvalListHasError,
+        error: approvalListError,
         refetch,
     } = useGetAttendanceApprovalListQuery(undefined, { refetchOnMountOrArgChange: true });
 
@@ -418,10 +347,30 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
 
     const {
         data: employeeAttendanceData,
+        isError: employeeAttendanceHasError,
+        error: employeeAttendanceError,
     } = useGetEmployeeIdsWithAttQuery(
         { hod: userIdcard, hr: userIdcard },
         { skip: !userIdcard }
     );
+
+    useEffect(() => {
+        if (!approvalListHasError) return;
+
+        recordNewRelicErrorEvent(
+            'AttendanceApprovalScreen.useGetAttendanceApprovalListQuery',
+            approvalListError,
+        );
+    }, [approvalListHasError, approvalListError, userIdcard]);
+
+    useEffect(() => {
+        if (!employeeAttendanceHasError) return;
+
+        recordNewRelicErrorEvent(
+            'AttendanceApprovalScreen.useGetEmployeeIdsWithAttQuery',
+            employeeAttendanceError,
+        );
+    }, [employeeAttendanceHasError, employeeAttendanceError, userIdcard]);
 
     // Strictly consolidate & group attendance records by Employee and Date
     const consolidatedList = useMemo(() => {
@@ -706,9 +655,11 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                     approved: true,
                 });
             } catch (err) {
+                recordNewRelicErrorEvent('AttendanceApprovalScreen.handleApprove.socketEmit', err);
                 console.warn('[AttendanceApprovalScreen] Socket emit error:', err);
             }
         } catch (err) {
+            recordNewRelicErrorEvent('AttendanceApprovalScreen.handleApprove', err);
             console.error('[AttendanceApprovalScreen] Approve error:', err);
             showMessage({
                 message: 'Approval Failed',
@@ -776,9 +727,11 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                     reason: rejectReason,
                 });
             } catch (err) {
+                recordNewRelicErrorEvent('AttendanceApprovalScreen.handleConfirmReject.socketEmit', err);
                 console.warn('[AttendanceApprovalScreen] Socket emit error:', err);
             }
         } catch (err) {
+            recordNewRelicErrorEvent('AttendanceApprovalScreen.handleConfirmReject', err);
             console.error('[AttendanceApprovalScreen] Reject error:', err);
             showMessage({
                 message: 'Rejection Failed',
@@ -795,14 +748,15 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
     // Handle Phone Call
     const handleCall = useCallback((phone) => {
         if (!phone) return;
-        Linking.openURL(`tel:${phone}`).catch(() => {
+        Linking.openURL(`tel:${phone}`).catch((error) => {
+            recordNewRelicErrorEvent('AttendanceApprovalScreen.handleCall', error);
             showMessage({
                 message: 'Unable to Call',
                 description: 'Could not open phone dialer on this device.',
                 type: 'warning',
             });
         });
-    }, []);
+    }, [userIdcard]);
 
     const renderItem = ({ item }) => {
         const idKey = String(item?.id || item?.idcard || item?.docid || '').trim();
@@ -1381,42 +1335,6 @@ const createStyles = theme =>
         },
 
         // Swipeable
-        swipeContainer: {
-            position: 'relative',
-            borderRadius: theme.radii.md,
-            overflow: 'hidden',
-        },
-        swipeAction: {
-            position: 'absolute',
-            top: 0,
-            bottom: 0,
-            width: '100%',
-            flexDirection: 'row',
-            alignItems: 'center',
-            paddingHorizontal: 18,
-            borderRadius: theme.radii.md,
-        },
-        swipeApprove: {
-            backgroundColor: theme.colors.success,
-            justifyContent: 'flex-start',
-            gap: theme.spacing.sm,
-        },
-        swipeReject: {
-            backgroundColor: theme.colors.danger,
-            justifyContent: 'flex-end',
-            gap: theme.spacing.sm,
-        },
-        swipeActionText: {
-            ...theme.typography.button,
-            color: '#FFFFFF',
-            fontSize: theme.fontSizes.sm,
-            fontFamily: theme.fontFamilies.bold,
-            fontWeight: theme.fontWeights.bold,
-        },
-        swipeForeground: {
-            backgroundColor: 'transparent',
-        },
-
         // Card Styles
         card: {
             backgroundColor: theme.colors.surface,

@@ -26,6 +26,10 @@ import { _FCM_SENDER } from '../../../components/Utils/FCM';
 import socket from '../../../utils/Socket';
 import { formatUserFriendlyError } from '../../../utils/userFriendlyError';
 import { CustomNavigation } from '../../../components/Utils/NavigationRef';
+import {
+    recordNewRelicErrorEvent,
+    setNewRelicUserContext,
+} from '../../../utils/NewRelicLogger';
 
 const ONDUTY_API = `${BASE_URL.replace(/\/$/, '')}/onduty/requestOnduty`;
 
@@ -69,7 +73,12 @@ export function useOndutySubmit({
         const permission = error?.kind === 'permission' || error?.kind === 'blocked';
         const buttons = [{ text: 'Cancel', style: 'cancel' }];
         if (error?.kind === 'blocked') {
-            buttons.push({ text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) });
+            buttons.push({
+                text: 'Open Settings',
+                onPress: () => Linking.openSettings().catch(settingsError => {
+                    recordNewRelicErrorEvent('useOndutySubmit.showLocationFailure.openSettings', settingsError);
+                }),
+            });
         } else if (error?.kind === 'gps-disabled') {
             buttons.push({ text: 'Turn On Location', onPress: () => openDeviceLocationSettings() });
         }
@@ -80,6 +89,10 @@ export function useOndutySubmit({
 
     const UserSelect = useSelector(st => st?.UserDetails);
     const formState = useSelector(st => st?.ondutyInput);
+
+    useEffect(() => {
+        setNewRelicUserContext(Boolean(UserSelect?.IDCARD || UserSelect?.UserId || UserSelect?.Id));
+    }, [UserSelect]);
 
     const { refetch: refetchDocId } = useGetDocIDQuery();
     const { refetch: refetchIn } = useGetInQuery();
@@ -185,6 +198,9 @@ export function useOndutySubmit({
             onStage('Checking active OnDuty session...');
             const activeSessionQuery = await refetchIn();
             ensureAttempt();
+            if (activeSessionQuery?.error) {
+                recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.refetchActiveSession', activeSessionQuery.error);
+            }
             if (activeSessionQuery.error || activeSessionQuery.data?.status !== 1) {
                 showMessage({
                     message: 'Data Fetch Failed',
@@ -206,6 +222,9 @@ export function useOndutySubmit({
 
             const latestDocQuery = await refetchDocId();
             ensureAttempt();
+            if (latestDocQuery?.error) {
+                recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.refetchDocId', latestDocQuery.error);
+            }
             if (latestDocQuery.error || latestDocQuery.data?.status !== 1 || !latestDocQuery.data?.data?.count) {
                 showMessage({ message: 'Data Fetch Failed', description: 'Unable to obtain the OnDuty document number.', type: 'danger' });
                 return;
@@ -219,6 +238,9 @@ export function useOndutySubmit({
             try {
                 coords = await fetchFreshOndutyLocation({ signal: attempt.controller.signal, onStage });
             } catch (error) {
+                if (!attempt.controller.signal.aborted && error?.kind !== 'cancelled') {
+                    recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.fetchFreshLocation', error);
+                }
                 if (!attempt.controller.signal.aborted) showLocationFailure(error, compressedPhotoUri);
                 return;
             }
@@ -325,10 +347,14 @@ export function useOndutySubmit({
                     const noteMsg = `OnDuty By: ${UserSelect?.EMPNAME}`;
                     const fcmTasks = [];
                     if ((approvalType === 'HOD' || approvalType === 'BOTH') && refetchFCMTokens?.hodFCMToken) {
-                        fcmTasks.push(_FCM_SENDER(senderToken, refetchFCMTokens.hodFCMToken, noteMsg).catch(() => { }));
+                        fcmTasks.push(_FCM_SENDER(senderToken, refetchFCMTokens.hodFCMToken, noteMsg).catch(error => {
+                            recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.sendHodNotification', error);
+                        }));
                     }
                     if ((approvalType === 'HR' || approvalType === 'BOTH') && refetchFCMTokens?.hrFCMToken) {
-                        fcmTasks.push(_FCM_SENDER(senderToken, refetchFCMTokens.hrFCMToken, noteMsg).catch(() => { }));
+                        fcmTasks.push(_FCM_SENDER(senderToken, refetchFCMTokens.hrFCMToken, noteMsg).catch(error => {
+                            recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.sendHrNotification', error);
+                        }));
                     }
                     await Promise.allSettled(fcmTasks);
                 }
@@ -362,10 +388,14 @@ export function useOndutySubmit({
 
         } catch (e) {
             if (e?.kind === 'cancelled' || attempt.controller.signal.aborted) return;
+            recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN', e);
             if (attempt.sent) {
                 // An HTTP failure does not prove the server failed to save. Reconcile
                 // before offering another punch; every subsequent punch also checks getIn.
-                const current = await refetchIn().catch(() => null);
+                const current = await refetchIn().catch(error => {
+                    recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.reconcileActiveSession', error);
+                    return null;
+                });
                 if (current?.data?.status === 1 && current.data.data?.docid && current.data.data?.inout === 'IN') {
                     Alert.alert('Active OnDuty Found', 'Your active session is being loaded. Verify its status before submitting again.');
                     return;
@@ -418,10 +448,14 @@ export function useOndutySubmit({
                     const noteMsg = `OnDuty Out: ${UserSelect?.EMPNAME}`;
                     const appType = refetchFCMTokens?.approvalType || 'HOD';
                     if ((appType === 'HOD' || appType === 'BOTH') && refetchFCMTokens?.hodFCMToken) {
-                        _FCM_SENDER(senderToken, refetchFCMTokens.hodFCMToken, noteMsg).catch(() => { });
+                        _FCM_SENDER(senderToken, refetchFCMTokens.hodFCMToken, noteMsg).catch(error => {
+                            recordNewRelicErrorEvent('useOndutySubmit.handleSubmitOUT.sendHodNotification', error);
+                        });
                     }
                     if ((appType === 'HR' || appType === 'BOTH') && refetchFCMTokens?.hrFCMToken) {
-                        _FCM_SENDER(senderToken, refetchFCMTokens.hrFCMToken, noteMsg).catch(() => { });
+                        _FCM_SENDER(senderToken, refetchFCMTokens.hrFCMToken, noteMsg).catch(error => {
+                            recordNewRelicErrorEvent('useOndutySubmit.handleSubmitOUT.sendHrNotification', error);
+                        });
                     }
                 }
 
@@ -432,6 +466,7 @@ export function useOndutySubmit({
                 Alert.alert('Checkout Failed', friendly);
             }
         } catch (e) {
+            recordNewRelicErrorEvent('useOndutySubmit.handleSubmitOUT', e);
             const friendly = formatUserFriendlyError(e, 'Checkout failed. Please try again.');
             showMessage({ message: 'Checkout Failed', description: friendly, type: 'danger', duration: 4500 });
         } finally {
@@ -466,10 +501,14 @@ export function useOndutySubmit({
                     const noteMsg = `OnDuty Reached: ${UserSelect?.EMPNAME}`;
                     const appType = refetchFCMTokens?.approvalType || 'HOD';
                     if ((appType === 'HOD' || appType === 'BOTH') && refetchFCMTokens?.hodFCMToken) {
-                        _FCM_SENDER(senderToken, refetchFCMTokens.hodFCMToken, noteMsg).catch(() => { });
+                        _FCM_SENDER(senderToken, refetchFCMTokens.hodFCMToken, noteMsg).catch(error => {
+                            recordNewRelicErrorEvent('useOndutySubmit.handleReached.sendHodNotification', error);
+                        });
                     }
                     if ((appType === 'HR' || appType === 'BOTH') && refetchFCMTokens?.hrFCMToken) {
-                        _FCM_SENDER(senderToken, refetchFCMTokens.hrFCMToken, noteMsg).catch(() => { });
+                        _FCM_SENDER(senderToken, refetchFCMTokens.hrFCMToken, noteMsg).catch(error => {
+                            recordNewRelicErrorEvent('useOndutySubmit.handleReached.sendHrNotification', error);
+                        });
                     }
                 }
 
@@ -482,7 +521,8 @@ export function useOndutySubmit({
                     } else {
                         CustomNavigation('HOME');
                     }
-                } catch {
+                } catch (error) {
+                    recordNewRelicErrorEvent('useOndutySubmit.handleReached.navigateHome', error);
                     CustomNavigation('HOME');
                 }
 
@@ -491,6 +531,7 @@ export function useOndutySubmit({
                 Alert.alert('Error', friendly);
             }
         } catch (e) {
+            recordNewRelicErrorEvent('useOndutySubmit.handleReached', e);
             const friendly = formatUserFriendlyError(e, 'Confirmation failed. Please try again.');
             showMessage({ message: 'Failed', description: friendly, type: 'danger', duration: 4500 });
         } finally {

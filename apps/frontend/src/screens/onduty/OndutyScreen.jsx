@@ -33,6 +33,10 @@ import {
 // Utilities
 import { getKmEntrySetting } from '../../utils/kmSettings';
 import socket from '../../utils/Socket';
+import {
+    recordNewRelicErrorEvent,
+    setNewRelicUserContext,
+} from '../../utils/NewRelicLogger';
 
 // Custom Hooks
 import { useOndutySubmit } from './hooks/useOndutySubmit';
@@ -64,6 +68,10 @@ export default function OndutyScreen() {
     const UserSelect = useSelector(state => state.UserDetails);
     const formState = useSelector(state => state.ondutyInput);
 
+    useEffect(() => {
+        setNewRelicUserContext(Boolean(UserSelect?.IDCARD || UserSelect?.UserId || UserSelect?.Id));
+    }, [UserSelect]);
+
     // Local UI states
     const [photo, setPhoto] = useState(null);
     const [compressedPhoto, setCompressedPhoto] = useState(null);
@@ -77,15 +85,21 @@ export default function OndutyScreen() {
     const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
 
     // Queries
-    const { data: docidData, refetch: refetchDocId } = useGetDocIDQuery();
+    const {
+        data: docidData,
+        error: docidError,
+        refetch: refetchDocId,
+    } = useGetDocIDQuery();
     const { data: data_IN, error: error_IN, refetch: refetchIn, isLoading: loadingIn } = useGetInQuery();
-    // TEMP DEBUG: remove after diagnosing the OnDuty connection error
     useEffect(() => {
-        if (error_IN) console.log('[OnDuty getIn ERROR]', JSON.stringify(error_IN));
+        if (error_IN) {
+            recordNewRelicErrorEvent('OndutyScreen.useGetInQuery', error_IN);
+            console.log('[OnDuty getIn ERROR]', JSON.stringify(error_IN));
+        }
     }, [error_IN]);
-    const { data: reachedData, refetch: refetchReached } = useGet_reachedQuery();
-    const { data: allReasons, refetch: refetchAllReasons } = useGet_all_Onduty_reasonQuery();
-    const { data: allVehicles } = useGet__VechileQuery(
+    const { data: reachedData, error: reachedError, refetch: refetchReached } = useGet_reachedQuery();
+    const { data: allReasons, error: reasonsError, refetch: refetchAllReasons } = useGet_all_Onduty_reasonQuery();
+    const { data: allVehicles, error: vehiclesError } = useGet__VechileQuery(
         {
             params: { where: JSON.stringify({ USEDBY: UserSelect?.EMPNAME }) },
         },
@@ -93,10 +107,30 @@ export default function OndutyScreen() {
     );
 
     // Query last recorded KM when KM entry is enabled and vehicle selected
-    const { data: kmData } = useGet__vechilekmQuery(
+    const { data: kmData, error: kmError } = useGet__vechilekmQuery(
         { VEHICLENO: formState.vechileno },
         { skip: !formState.isKmEntryEnabled || !formState.vechileno }
     );
+
+    useEffect(() => {
+        if (docidError) recordNewRelicErrorEvent('OndutyScreen.useGetDocIDQuery', docidError);
+    }, [docidError]);
+
+    useEffect(() => {
+        if (reachedError) recordNewRelicErrorEvent('OndutyScreen.useGet_reachedQuery', reachedError);
+    }, [reachedError]);
+
+    useEffect(() => {
+        if (reasonsError) recordNewRelicErrorEvent('OndutyScreen.useGet_all_Onduty_reasonQuery', reasonsError);
+    }, [reasonsError]);
+
+    useEffect(() => {
+        if (vehiclesError) recordNewRelicErrorEvent('OndutyScreen.useGet__VechileQuery', vehiclesError);
+    }, [vehiclesError]);
+
+    useEffect(() => {
+        if (kmError) recordNewRelicErrorEvent('OndutyScreen.useGet__vechilekmQuery', kmError);
+    }, [kmError]);
     const lastRecordedKm = kmData?.data?.km || kmData?.data?.end_km || kmData?.data?.start_km;
 
     const approvalType = String(UserSelect?.approval || 'HOD').toUpperCase();
@@ -135,14 +169,27 @@ export default function OndutyScreen() {
     const shouldFetchHod = (approvalType === 'HOD' || approvalType === 'BOTH') && Boolean(hod && hod !== 'null');
     const shouldFetchHr = (approvalType === 'HR' || approvalType === 'BOTH') && Boolean(hr && hr !== 'null');
 
-    const { data: refToken } = useGet_refresh_tokenQuery();
-    const { data: hodToken } = useGet_hod_tokenQuery({
+    const { data: refToken, error: refreshTokenError } = useGet_refresh_tokenQuery();
+    const { data: hodToken, error: hodTokenError } = useGet_hod_tokenQuery({
         params: { hod },
     }, { skip: !shouldFetchHod });
-    const { data: hrToken } = useGet_hod_tokenQuery({
+    const { data: hrToken, error: hrTokenError } = useGet_hod_tokenQuery({
         params: { hod: hr },
     }, { skip: !shouldFetchHr });
 
+    useEffect(() => {
+        if (refreshTokenError) {
+            recordNewRelicErrorEvent('OndutyScreen.useGet_refresh_tokenQuery', refreshTokenError);
+        }
+    }, [refreshTokenError]);
+
+    useEffect(() => {
+        if (hodTokenError) recordNewRelicErrorEvent('OndutyScreen.useGet_hod_tokenQuery.hod', hodTokenError);
+    }, [hodTokenError]);
+
+    useEffect(() => {
+        if (hrTokenError) recordNewRelicErrorEvent('OndutyScreen.useGet_hod_tokenQuery.hr', hrTokenError);
+    }, [hrTokenError]);
     // Onduty Submit Hook
     const { handleSubmitIN, handleSubmitOUT, handleReached, cancelLocationAttempt } = useOndutySubmit({
         setSubmissionStage,
@@ -236,6 +283,7 @@ export default function OndutyScreen() {
             );
             return resized.uri;
         } catch (e) {
+            recordNewRelicErrorEvent('OndutyScreen.handleImageProcessing', e);
             console.error('[Image Processing Error]:', e);
             return imageUri;
         }
@@ -247,7 +295,8 @@ export default function OndutyScreen() {
             const processed = await handleImageProcessing(imageUri);
             setPhoto(imageUri);
             setCompressedPhoto(processed);
-        } catch {
+        } catch (error) {
+            recordNewRelicErrorEvent('OndutyScreen.handlePictureTaken', error);
             showMessage({ message: 'Image Error', description: 'Failed to process photo.', type: 'danger' });
         }
     };

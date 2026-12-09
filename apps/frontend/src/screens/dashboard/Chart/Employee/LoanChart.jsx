@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Dimensions, Alert } from 'react-native';
 import { NumbertoCurrency } from '../../../../components/Utils/NumberToCurrency';
 import WebView from 'react-native-webview';
 import { useAppTheme } from '../../../../theme';
+import { recordNewRelicErrorEvent } from '../../../../utils/NewRelicLogger';
 
 const LoanProgressBar = ({data}) => {
   const { theme } = useAppTheme();
@@ -165,7 +166,13 @@ const screenWidth = Dimensions.get('window').width;
                 allowUniversalAccessFromFileURLs={true}
                 onLoadStart={() => setIsLoading(true)}
                 onLoadEnd={() => setIsLoading(false)}
-                onError={() => setIsLoading(false)}
+                onError={() => {
+                  recordNewRelicErrorEvent(
+                    'LoanProgressBar.webViewLoad',
+                    new Error('Loan chart WebView failed to load'),
+                  );
+                  setIsLoading(false);
+                }}
                 zoomable={true}
               />
      {/* <Text style={styles.progressText}>{Math.round(progress * 100)}%</Text>*/}

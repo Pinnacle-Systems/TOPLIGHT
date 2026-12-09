@@ -32,6 +32,7 @@ import { BASE_URL, USERS_API } from '@env';
 import RNFetchBlob from 'rn-fetch-blob';
 import ScreenRotationWrapper from '../../components/Utils/ScreenRotateHandler';
 import { useAppTheme } from '../../theme';
+import { recordNewRelicErrorEvent, useRecordNewRelicQueryError } from '../../utils/NewRelicLogger';
 
  const IMAGE_CONFIG = {
   maxWidth: 1024,
@@ -87,14 +88,6 @@ export default function Employee({navigation,route}) {
    setFilteredEmpId(filterEmpId?.UserId)
     }
   },[filterEmpId?.UserId])
-
-  
-
-
-
-  console.log("finyear",UserId);
-  
-
 
   useEffect(() => {
     Animated.timing(animatedValue, {
@@ -259,14 +252,15 @@ export default function Employee({navigation,route}) {
       fontWeight: "700",
     },
   });
-  
- 
-//APPROVALSTATUS='APPROVED' no is here pf bharani bhriya
-const {data:LastMonthSalary,isLoading:IsLoadingMoreSalary}=useGetLastMonthSalaryQuery({Idcard:filteredEmployeeId || UserId?.UserId})
+
+const {data:LastMonthSalary,error:lastMonthSalaryError,isLoading:IsLoadingMoreSalary}=useGetLastMonthSalaryQuery({Idcard:filteredEmployeeId || UserId?.UserId})
 const LastMonthSalaryAmount=NumbertoCurrency(LastMonthSalary?.data?.salary || 0)
 const LastMonthgrossSalaryAmount=NumbertoCurrency(LastMonthSalary?.data?.gross || 0)
-const {data:getLoan,refetch}=useGetCommonDataQuery({table:"HRMPAYTRANS",fields:"SUM(TOTPAIDAMT) Totalpaid,Sum(TOTLOANAMT) TOTLOANAMT,sum(DUEAMT) DUE,sum(NOOFINS) INS,max(TO_CHAR(TODATE,'DD-MM-YYYY')) END",where:`IDCARD='${filteredEmployeeId || UserId?.UserId}' and ACTUAL='T' and active='YES' and ADVTYPE='Loan'  group by IDNAME `})
-const {data:getWorkingDays,isLoading:workingdatloading}=useGetCommonDataQuery({table:`${UserId?.GCOMPCODE}HPAYROLL`,fields:"PAYPERIOD,wdays",where:` EMPID='${filteredEmployeeId || UserId?.UserId}' and pctype='ACTUAL' and PAYPERIOD like '%${Year}' `,map:"false"})
+const {data:getLoan,error:loanError,refetch}=useGetCommonDataQuery({table:"HRMPAYTRANS",fields:"SUM(TOTPAIDAMT) Totalpaid,Sum(TOTLOANAMT) TOTLOANAMT,sum(DUEAMT) DUE,sum(NOOFINS) INS,max(TO_CHAR(TODATE,'DD-MM-YYYY')) END",where:`IDCARD='${filteredEmployeeId || UserId?.UserId}' and ACTUAL='T' and active='YES' and ADVTYPE='Loan'  group by IDNAME `})
+const {data:getWorkingDays,error:workingDaysError,isLoading:workingdatloading}=useGetCommonDataQuery({table:`${UserId?.GCOMPCODE}HPAYROLL`,fields:"PAYPERIOD,wdays",where:` EMPID='${filteredEmployeeId || UserId?.UserId}' and pctype='ACTUAL' and PAYPERIOD like '%${Year}' `,map:"false"})
+useRecordNewRelicQueryError('Employee.useGetLastMonthSalaryQuery', lastMonthSalaryError);
+useRecordNewRelicQueryError('Employee.useGetCommonDataQuery.loan', loanError);
+useRecordNewRelicQueryError('Employee.useGetCommonDataQuery.workingDays', workingDaysError);
 
 
 
@@ -333,6 +327,7 @@ const onUploaddedPicture=async (pic)=>{
  const processedUri = await handleImageProcessing(pic);
  const formData=new FormData()
 
+ try {
   let EmpName_removed_space=String(UserId?.EMPNAME).replace(/\s/g, '_')
    
         formData.append('file', {
@@ -355,6 +350,10 @@ const onUploaddedPicture=async (pic)=>{
                             },
                             body: formData
                         });
+
+                        if (!response.ok) {
+                          throw new Error(`Profile photo upload failed with status ${response.status}`);
+                        }
           
            
                         
@@ -371,7 +370,14 @@ const onUploaddedPicture=async (pic)=>{
 
                           }
 
-  
+ } catch (error) {
+   recordNewRelicErrorEvent('Employee.onUploaddedPicture', error);
+   showMessage({
+     message: 'Profile upload failed',
+     description: 'Unable to update the profile photo. Please try again.',
+     type: 'danger',
+   });
+ }
 
 }
 
@@ -385,9 +391,11 @@ var OTpfEsiPayperiod= epMonth  && epyear ? epMonth+" "+epyear : LastMonthandYear
 const {data:esipfdata,error:err}=useGetMonthESIPFQuery({params:{
   Idcard:filteredEmployeeId || UserId?.UserId ,payperiod:OTpfEsiPayperiod
 }})
-const {data:OverTimedata,isLoading:IsOverTimeLoading}=useGetOverTimeQuery({params:{
+useRecordNewRelicQueryError('Employee.useGetMonthESIPFQuery', err);
+const {data:OverTimedata,error:overtimeError,isLoading:IsOverTimeLoading}=useGetOverTimeQuery({params:{
   Idcard: filteredEmployeeId || UserId?.UserId,payperiod:OTpfEsiPayperiod,COMPCODE:UserId?.GCOMPCODE
 }})
+useRecordNewRelicQueryError('Employee.useGetOverTimeQuery', overtimeError);
 
 
 
@@ -403,18 +411,20 @@ refetch()
 
 
 
-const {data:recentInOut} = useGetInOutQuery({params:{
+const {data:recentInOut,error:recentInOutError} = useGetInOutQuery({params:{
   Idcard: filteredEmployeeId || UserId?.UserId,
   payperiod: CurrentMonthandYear,
   COMPCODE: UserId?.GCOMPCODE
 }})
+useRecordNewRelicQueryError('Employee.useGetInOutQuery', recentInOutError);
 
 const currentMonthData = getWorkingDays?.data?.find(m => m[0]?.startsWith(CurrentMonthandYear.split(' ')[0]));
 const workedDays = currentMonthData ? currentMonthData[1] : 0;
 
 useEffect(()=>{},[filteredEmployeeId])
 
-const {data:CurrentMonthLeaves}=useGetCurrentMonthLeavesQuery({Idcard:filteredEmployeeId || UserId?.UserId,Year:String(leaveyaer)?.slice(-2) || undefined })
+const {data:CurrentMonthLeaves,error:currentMonthLeavesError}=useGetCurrentMonthLeavesQuery({Idcard:filteredEmployeeId || UserId?.UserId,Year:String(leaveyaer)?.slice(-2) || undefined })
+useRecordNewRelicQueryError('Employee.useGetCurrentMonthLeavesQuery', currentMonthLeavesError);
 
  return (<ScreenRotationWrapper>
    {/* {Number(LastMonthSalary?.data?.salary)>0 &&  <CreditAnimation user={UserId} admin={admin} amount={Number(LastMonthSalary?.data?.salary|| 0)} />} */}

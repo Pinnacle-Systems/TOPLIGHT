@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { 
     View, 
     Text, 
@@ -14,6 +14,7 @@ import moment from 'moment';
 
 import { useGet__Onduty_editQuery } from '../../store/api/OndutyApi';
 import { useAppTheme } from '../../theme';
+import { recordNewRelicErrorEvent } from '../../utils/NewRelicLogger';
 
 export default function OndutyModificationModal({ visible, onClose }) {
     const { theme } = useAppTheme();
@@ -21,9 +22,21 @@ export default function OndutyModificationModal({ visible, onClose }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedItem, setSelectedItem] = useState(null);
 
-    const { data: allOndutyEntries, isLoading, refetch } = useGet__Onduty_editQuery(undefined, {
+    const {
+        data: allOndutyEntries,
+        isLoading,
+        isError: entriesHaveError,
+        error: entriesError,
+        refetch,
+    } = useGet__Onduty_editQuery(undefined, {
         skip: !visible,
     });
+
+    useEffect(() => {
+        if (entriesHaveError) {
+            recordNewRelicErrorEvent('OndutyModificationModal.useGet__Onduty_editQuery', entriesError);
+        }
+    }, [entriesHaveError, entriesError]);
 
     const filteredData = useMemo(() => {
         const list = allOndutyEntries?.data || [];

@@ -22,16 +22,28 @@ import MasterSearchBar from './MasterSearchBar';
 import MasterItemCard from './MasterItemCard';
 import MasterFormModal from './MasterFormModal';
 import { useAppTheme } from '../../theme';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 export default function PermissionMasterScreen({ navigation }) {
     const { theme } = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
     const ACCENT = theme.colors.accent;
     // ── API Hooks ─────────────────────────────────────────────────────────────
-    const { data: allReasons, isLoading, isFetching, refetch } = useGet_all_Permission_reasonQuery();
+    const {
+        data: allReasons,
+        error: reasonsError,
+        isLoading,
+        isFetching,
+        refetch,
+    } = useGet_all_Permission_reasonQuery();
     const [addPermission_Master] = useAddPermission_MasterMutation();
     const [update_Common] = useUpdate_CommonMutation();
     const [delete_Common] = useDelete_CommonMutation();
+
+    useRecordNewRelicQueryError('PermissionMasterScreen.useGet_all_Permission_reasonQuery', reasonsError);
 
     // ── Local State ───────────────────────────────────────────────────────────
     const [modalVisible, setModalVisible] = useState(false);
@@ -114,6 +126,9 @@ export default function PermissionMasterScreen({ navigation }) {
                     data: { name: name.trim(), active, ptype },
                     onlywhere: true,
                 });
+                if (result?.error) {
+                    recordNewRelicErrorEvent('PermissionMasterScreen.updateReason', result.error);
+                }
                 if (result?.data?.status === 1) {
                     showMessage({ message: 'Updated', description: 'Entry updated successfully.', type: 'success' });
                     closeModal();
@@ -123,6 +138,9 @@ export default function PermissionMasterScreen({ navigation }) {
                 }
             } else {
                 const result = await addPermission_Master({ data: { name: name.trim(), active, ptype } });
+                if (result?.error) {
+                    recordNewRelicErrorEvent('PermissionMasterScreen.addReason', result.error);
+                }
                 if (result?.data?.status === 1) {
                     showMessage({ message: 'Added', description: 'Permission reason created.', type: 'success' });
                     closeModal();
@@ -132,6 +150,7 @@ export default function PermissionMasterScreen({ navigation }) {
                 }
             }
         } catch (e) {
+            recordNewRelicErrorEvent('PermissionMasterScreen.handleSubmit', e);
             showMessage({ message: 'Error', description: 'Something went wrong.', type: 'danger' });
         } finally {
             setIsSubmitting(false);
@@ -154,6 +173,9 @@ export default function PermissionMasterScreen({ navigation }) {
                                 where: { id: item.id },
                                 onlywhere: true,
                             });
+                            if (result?.error) {
+                                recordNewRelicErrorEvent('PermissionMasterScreen.deleteReason', result.error);
+                            }
                             if (result?.data?.status === 1) {
                                 showMessage({ message: 'Deleted', description: `"${item.name}" removed.`, type: 'info' });
                                 refetch();
@@ -161,6 +183,7 @@ export default function PermissionMasterScreen({ navigation }) {
                                 showMessage({ message: 'Error', description: 'Could not delete.', type: 'danger' });
                             }
                         } catch (e) {
+                            recordNewRelicErrorEvent('PermissionMasterScreen.deleteReason', e);
                             showMessage({ message: 'Error', description: 'Delete failed.', type: 'danger' });
                         }
                     },

@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { View, StyleSheet, ActivityIndicator, TouchableOpacity, Text, Alert } from 'react-native';
 import WebView from 'react-native-webview';
 import { useAppTheme } from '../../../../theme';
+import { recordNewRelicErrorEvent } from '../../../../utils/NewRelicLogger';
 
 const Department_Gender_Attense_chart = ({ departmentData, setClickedGender, setopenModal }) => {
   const { theme } = useAppTheme();
@@ -37,6 +38,7 @@ const Department_Gender_Attense_chart = ({ departmentData, setClickedGender, set
         femaleAbsent: 0
       });
     } catch (error) {
+      recordNewRelicErrorEvent('DepartmentGenderAttendanceChart.processData', error);
       console.error('Error processing chart data:', error);
       setError('Failed to process attendance data');
       return {
@@ -73,6 +75,7 @@ const Department_Gender_Attense_chart = ({ departmentData, setClickedGender, set
         setopenModal(true);
       }
     } catch (error) {
+      recordNewRelicErrorEvent('DepartmentGenderAttendanceChart.handleBarClick', error);
       console.error('Error handling bar click:', error);
     }
   }, [setClickedGender, setopenModal]);
@@ -289,6 +292,10 @@ const Department_Gender_Attense_chart = ({ departmentData, setClickedGender, set
           setIsLoading(false);
           setError(message.error || 'Failed to load chart');
           setShowRetryPrompt(true);
+          recordNewRelicErrorEvent(
+            'DepartmentGenderAttendanceChart.webViewRender',
+            new Error(message.error || 'Failed to load chart'),
+          );
           if (loadingTimeoutRef.current) clearTimeout(loadingTimeoutRef.current);
           break;
           
@@ -296,6 +303,7 @@ const Department_Gender_Attense_chart = ({ departmentData, setClickedGender, set
           break;
       }
     } catch (error) {
+      recordNewRelicErrorEvent('DepartmentGenderAttendanceChart.handleWebViewMessage', error);
       console.error('Error parsing message:', error);
       setError('Invalid data received from chart');
       setShowRetryPrompt(true);
@@ -349,12 +357,20 @@ const Department_Gender_Attense_chart = ({ departmentData, setClickedGender, set
         }}
         onError={(syntheticEvent) => {
           const { nativeEvent } = syntheticEvent;
+          recordNewRelicErrorEvent('DepartmentGenderAttendanceChart.webViewLoad', {
+            status: nativeEvent.statusCode,
+            error: nativeEvent.description || 'Chart WebView failed to load',
+          });
           setError(`WebView error: ${nativeEvent.description}`);
           setIsLoading(false);
           setShowRetryPrompt(true);
         }}
         onHttpError={(syntheticEvent) => {
           const { nativeEvent } = syntheticEvent;
+          recordNewRelicErrorEvent('DepartmentGenderAttendanceChart.webViewHttpError', {
+            status: nativeEvent.statusCode,
+            error: 'Chart HTTP request failed',
+          });
           setError(`HTTP error: ${nativeEvent.statusCode}`);
           setIsLoading(false);
           setShowRetryPrompt(true);

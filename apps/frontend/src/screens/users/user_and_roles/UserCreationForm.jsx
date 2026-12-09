@@ -22,6 +22,10 @@ import ProgressPopup from "../../../components/Utils/PopupLoading";
 import CheckboxGroup from "../../../components/check_boxes/GroupCheckBox";
 import RoleLevelSelector from "./RoleLevelSelector";
 import { useAppTheme } from "../../../theme";
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from "../../../utils/NewRelicLogger";
 
 export default function UserCreationForm({ onClose, userDet }) {
     const { theme } = useAppTheme();
@@ -48,16 +52,21 @@ export default function UserCreationForm({ onClose, userDet }) {
     const [searchQuery, setSearchQuery] = useState("");
 
     const [createUser] = useCreateUserMutation();
-    const { data: tableData, refetch: refetchUsers } = useGetUsersQuery();
+    const { data: tableData, error: usersError, refetch: refetchUsers } = useGetUsersQuery();
     const [delete_row] = useDelete_CommonMutation();
     const [update_row] = useUpdate_CommonMutation();
 
-    const { data: all_Role_names } = useGet_all_roleQuery({
+    const { data: all_Role_names, error: rolesError } = useGet_all_roleQuery({
         feilds: "COMPCODE",
         where: selectedCompany
     });
-    const { data: companyCode } = useGetCompanycodeQuery();
-    const { data: employee } = useGetEmployeeidsQuery();
+    const { data: companyCode, error: companyCodeError } = useGetCompanycodeQuery();
+    const { data: employee, error: employeeError } = useGetEmployeeidsQuery();
+
+    useRecordNewRelicQueryError('UserCreationForm.useGetUsersQuery', usersError);
+    useRecordNewRelicQueryError('UserCreationForm.useGet_all_roleQuery', rolesError);
+    useRecordNewRelicQueryError('UserCreationForm.useGetCompanycodeQuery', companyCodeError);
+    useRecordNewRelicQueryError('UserCreationForm.useGetEmployeeidsQuery', employeeError);
 
     // Helper to extract employee name from employee option/value
     const extractEmpName = useCallback((emp) => {
@@ -166,6 +175,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                 if (onClose) onClose();
             }
         } catch (error) {
+            recordNewRelicErrorEvent('UserCreationForm.handleSubmitCustom', error);
             showMessage({
                 message: "Error",
                 description: error.data?.message || error.message || "Operation failed",
@@ -299,6 +309,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                 type: "info",
             });
         } catch (error) {
+            recordNewRelicErrorEvent('UserCreationForm.handleDelete', error);
             showMessage({
                 message: "Error",
                 description: "Failed to load user data",
@@ -346,6 +357,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                 });
             }
         } catch (error) {
+            recordNewRelicErrorEvent('UserCreationForm.handleUpdate', error);
             showMessage({
                 message: "Error",
                 description: error?.data?.message || error.message || "Failed to delete user",
@@ -428,6 +440,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                 if (onClose) onClose();
             }
         } catch (error) {
+            recordNewRelicErrorEvent('UserCreationForm.handleUpdate', error);
             showMessage({
                 message: "Error",
                 description: "Failed to update user",

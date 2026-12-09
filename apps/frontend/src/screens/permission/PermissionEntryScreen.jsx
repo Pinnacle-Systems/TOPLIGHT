@@ -26,6 +26,10 @@ import { _FCM_SENDER } from '../../components/Utils/FCM';
 import socket from '../../utils/Socket';
 import { useAppTheme } from '../../theme';
 import { formatUserFriendlyError } from '../../utils/userFriendlyError';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 const formatTime = value => moment(value).format('hh:mm A');
 
@@ -104,28 +108,36 @@ export default function PermissionEntryScreen() {
 
     const {
         data: categoriesData,
+        error: categoriesQueryError,
         isLoading: categoriesLoading,
         isError: categoriesError,
         refetch: refetchCategories,
     } = useGet__per_categoryQuery({ type: 'permission' });
     const {
         data: documentData,
+        error: documentQueryError,
         isLoading: documentLoading,
         isError: documentError,
         refetch: refetchDocument,
     } = useGetDocIDQuery();
-    const { data: refreshTokenData } = useGet_refresh_tokenQuery();
+    const { data: refreshTokenData, error: refreshTokenError } = useGet_refresh_tokenQuery();
     const shouldFetchHod = (approvalType === 'HOD' || approvalType === 'BOTH') && Boolean(hod && hod !== 'null');
     const shouldFetchHr = (approvalType === 'HR' || approvalType === 'BOTH') && Boolean(hr && hr !== 'null');
-    const { data: hodTokenData } = useGet_hod_tokenQuery(
+    const { data: hodTokenData, error: hodTokenError } = useGet_hod_tokenQuery(
         { params: { hod } },
         { skip: !shouldFetchHod },
     );
-    const { data: hrTokenData } = useGet_hod_tokenQuery(
+    const { data: hrTokenData, error: hrTokenError } = useGet_hod_tokenQuery(
         { params: { hod: hr } },
         { skip: !shouldFetchHr },
     );
     const [requestPermission, { isLoading: isSubmitting }] = useRequestPermissionMutation();
+
+    useRecordNewRelicQueryError('PermissionEntryScreen.useGet__per_categoryQuery', categoriesQueryError);
+    useRecordNewRelicQueryError('PermissionEntryScreen.useGetDocIDQuery', documentQueryError);
+    useRecordNewRelicQueryError('PermissionEntryScreen.useGet_refresh_tokenQuery', refreshTokenError);
+    useRecordNewRelicQueryError('PermissionEntryScreen.useGet_hod_tokenQuery.hod', hodTokenError);
+    useRecordNewRelicQueryError('PermissionEntryScreen.useGet_hod_tokenQuery.hr', hrTokenError);
 
     const categories = useMemo(
         () => (Array.isArray(categoriesData?.data) ? categoriesData.data : []),
@@ -392,6 +404,7 @@ export default function PermissionEntryScreen() {
                     ...response.data,
                 });
             } catch (socketError) {
+                recordNewRelicErrorEvent('PermissionEntryScreen.submitPermissionRequest.socketEmit', socketError);
                 console.warn('[PermissionEntryScreen] Unable to emit request notification:', socketError);
             }
 
@@ -402,6 +415,7 @@ export default function PermissionEntryScreen() {
                     try {
                         await _FCM_SENDER(senderToken, hodTokenData.data.fcm, noteTitle, 'Permission Request');
                     } catch (notificationError) {
+                        recordNewRelicErrorEvent('PermissionEntryScreen.submitPermissionRequest.sendHodNotification', notificationError);
                         console.warn('[PermissionEntryScreen] HOD FCM notification error:', notificationError);
                     }
                 }
@@ -409,6 +423,7 @@ export default function PermissionEntryScreen() {
                     try {
                         await _FCM_SENDER(senderToken, hrTokenData.data.fcm, noteTitle, 'Permission Request');
                     } catch (notificationError) {
+                        recordNewRelicErrorEvent('PermissionEntryScreen.submitPermissionRequest.sendHrNotification', notificationError);
                         console.warn('[PermissionEntryScreen] HR FCM notification error:', notificationError);
                     }
                 }
@@ -418,6 +433,7 @@ export default function PermissionEntryScreen() {
             setReason('');
             refetchDocument();
         } catch (error) {
+            recordNewRelicErrorEvent('PermissionEntryScreen.submitPermissionRequest', error);
             const friendlyDesc = formatUserFriendlyError(error, 'The permission request could not be saved. Please check connection and try again.');
             showMessage({
                 message: 'Permission Request Failed',

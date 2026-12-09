@@ -16,6 +16,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import moment from 'moment';
 import { useGetLoginLogsQuery } from '../../store/api/userApi';
 import { useAppTheme } from '../../theme';
+import { useRecordNewRelicQueryError } from '../../utils/NewRelicLogger';
 
 const formatLogDate = value => {
     if (!value) return 'Date unavailable';
@@ -120,7 +121,8 @@ const LoginLogCard = ({ item, theme, styles }) => {
 export default function UserLogsScreen() {
     const { theme } = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
-    const { data, isLoading, isError, refetch, isFetching } = useGetLoginLogsQuery();
+    const { data, error: logsError, isLoading, isError, refetch, isFetching } = useGetLoginLogsQuery();
+    useRecordNewRelicQueryError('UserLogsScreen.useGetLoginLogsQuery', logsError);
     const logs = Array.isArray(data?.data) ? data.data : [];
 
     const [searchQuery, setSearchQuery] = useState('');

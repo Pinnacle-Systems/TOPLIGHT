@@ -1,6 +1,7 @@
 import { View, Text, ScrollView, StyleSheet, Dimensions } from "react-native"
 import { useGetInOutQuery } from "../../../../store/api/dashboardApi"
 import { useAppTheme } from "../../../../theme"
+import { useRecordNewRelicQueryError } from "../../../../utils/NewRelicLogger"
 
 function DailyInOutBody({ UserId, payperiod, COMPCODE }) {
     const { theme } = useAppTheme()
@@ -9,6 +10,7 @@ function DailyInOutBody({ UserId, payperiod, COMPCODE }) {
             Idcard: UserId, payperiod, COMPCODE
         }
     })
+    useRecordNewRelicQueryError('DailyInOutBody.useGetInOutQuery', err)
 
   
 

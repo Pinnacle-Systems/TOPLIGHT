@@ -5,6 +5,7 @@ import CustomText from '../../../../components/Text/CustomText';
 import { useGetOverTimeQuery } from '../../../../store/api/dashboardApi';
 import { NumbertoCurrency } from '../../../../components/Utils/NumberToCurrency';
 import { useAppTheme } from '../../../../theme';
+import { useRecordNewRelicQueryError } from '../../../../utils/NewRelicLogger';
 
 function OTIndividualModalBody({ CurrentOTAmt, CurrentYearandMonth, UserId }) {
   const { theme } = useAppTheme();
@@ -151,13 +152,14 @@ function OTIndividualModalBody({ CurrentOTAmt, CurrentYearandMonth, UserId }) {
     setOtMonth(Month);
   }, []);
 
-  const { data: OverTimedata } = useGetOverTimeQuery({
+  const { data: OverTimedata, error: overtimeError } = useGetOverTimeQuery({
     params: {
       Idcard: UserId?.UserId ? UserId?.UserId : UserId,
       payperiod: OTpfEsiPayperiod,
       COMPCODE: UserId?.GCOMPCODE
     }
   });
+  useRecordNewRelicQueryError('OTIndividualModalBody.useGetOverTimeQuery', overtimeError);
 
   const OtData = OverTimedata?.data ? OverTimedata?.data?.reduce(function (acc, obj) {
     return { OTAMT: acc.OTAMT + obj.OTAMT, OT: acc.OT + obj.OT };

@@ -20,6 +20,10 @@ import MasterSearchBar from './MasterSearchBar';
 import MasterItemCard from './MasterItemCard';
 import MasterFormModal from './MasterFormModal';
 import { useAppTheme } from '../../theme';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 export default function OndutyMasterScreen({ navigation }) {
     const { theme } = useAppTheme();
@@ -27,10 +31,18 @@ export default function OndutyMasterScreen({ navigation }) {
     const ACCENT = theme.colors.brand;
 
     // ── API Hooks ────────────────────────────────────────────────────────────
-    const { data: allReasons, isLoading, isFetching, refetch } = useGet_all_Onduty_reasonQuery();
+    const {
+        data: allReasons,
+        error: reasonsError,
+        isLoading,
+        isFetching,
+        refetch,
+    } = useGet_all_Onduty_reasonQuery();
     const [addOnduty_master] = useAddOnduty_masterMutation();
     const [update_Common] = useUpdate_CommonMutation();
     const [delete_Common] = useDelete_CommonMutation();
+
+    useRecordNewRelicQueryError('OndutyMasterScreen.useGet_all_Onduty_reasonQuery', reasonsError);
 
     // ── Local State ──────────────────────────────────────────────────────────
     const [modalVisible, setModalVisible] = useState(false);
@@ -107,6 +119,9 @@ export default function OndutyMasterScreen({ navigation }) {
                     data: { name: name.trim(), active },
                     onlywhere: true,
                 });
+                if (result?.error) {
+                    recordNewRelicErrorEvent('OndutyMasterScreen.updateReason', result.error);
+                }
                 if (result?.data?.status === 1) {
                     showMessage({ message: 'Updated', description: 'OnDuty reason updated.', type: 'success' });
                     closeModal();
@@ -116,6 +131,9 @@ export default function OndutyMasterScreen({ navigation }) {
                 }
             } else {
                 const result = await addOnduty_master({ data: { name: name.trim(), active } });
+                if (result?.error) {
+                    recordNewRelicErrorEvent('OndutyMasterScreen.addReason', result.error);
+                }
                 if (result?.data?.status === 1) {
                     showMessage({ message: 'Added', description: 'OnDuty reason created.', type: 'success' });
                     closeModal();
@@ -125,6 +143,7 @@ export default function OndutyMasterScreen({ navigation }) {
                 }
             }
         } catch (e) {
+            recordNewRelicErrorEvent('OndutyMasterScreen.handleSubmit', e);
             showMessage({ message: 'Error', description: 'Something went wrong.', type: 'danger' });
         } finally {
             setIsSubmitting(false);
@@ -147,6 +166,9 @@ export default function OndutyMasterScreen({ navigation }) {
                                 where: { id: item.id },
                                 onlywhere: true,
                             });
+                            if (result?.error) {
+                                recordNewRelicErrorEvent('OndutyMasterScreen.deleteReason', result.error);
+                            }
                             if (result?.data?.status === 1) {
                                 showMessage({ message: 'Deleted', description: `"${item.name}" removed.`, type: 'info' });
                                 refetch();
@@ -154,6 +176,7 @@ export default function OndutyMasterScreen({ navigation }) {
                                 showMessage({ message: 'Error', description: 'Could not delete.', type: 'danger' });
                             }
                         } catch (e) {
+                            recordNewRelicErrorEvent('OndutyMasterScreen.deleteReason', e);
                             showMessage({ message: 'Error', description: 'Delete failed.', type: 'danger' });
                         }
                     },

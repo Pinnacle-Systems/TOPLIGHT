@@ -12,12 +12,15 @@ import { Current_moment_dataformat } from '../Utils/FormatedDate';
 import { useGetInQuery } from '../../redux/service/Onduty';
 import tw from 'twrnc';
 import { CustomNavigation } from '../utils/NavigationRef';
+import { useRecordNewRelicQueryError } from '../../utils/NewRelicLogger';
 
 export function UserProfileCard({ USER, picture, openCamera }) {
-  const { data: data_IN } = useGetInQuery();
-  const { data, isLoading, isError } = useGetUserBasicDetailsQuery({ 
+  const { data: data_IN, error: onDutyError } = useGetInQuery();
+  const { data, error: userDetailsError, isLoading, isError } = useGetUserBasicDetailsQuery({
     Idcard: USER?.UserId ? USER?.UserId : USER 
   });
+  useRecordNewRelicQueryError('UserProfileCard.useGetInQuery', onDutyError);
+  useRecordNewRelicQueryError('UserProfileCard.useGetUserBasicDetailsQuery', userDetailsError);
   const UserSelect = useSelector((state) => state?.UserDetails);
   const [openImageModal, setOpenImageModal] = useState(false);
   const EmployeeDetail = data?.data;

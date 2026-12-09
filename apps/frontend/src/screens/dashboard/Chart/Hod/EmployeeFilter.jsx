@@ -3,13 +3,17 @@ import { View, Text, FlatList, StyleSheet, Image, TextInput, ActivityIndicator, 
 import { useGetFilterEmployeesQuery } from '../../../../store/api/dashboardApi';
 import { useGetUserBasicDetailsQuery } from '../../../../store/api/userApi';
 import { useAppTheme } from '../../../../theme';
+import { useRecordNewRelicQueryError } from '../../../../utils/NewRelicLogger';
 function EmployeeFilter({ hod,admin, USER,setFilteredEmpId,closeModel,temp,set_tempsearch}) {
   const { theme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [searchText, setSearchText] = useState();
-  const { data, refetch } = useGetFilterEmployeesQuery({ params: { hod,admin } });
+  const { data, error: filterError, refetch } = useGetFilterEmployeesQuery({ params: { hod,admin } });
   const filterData = data?.data ? data.data.filter(item => item.Idcard!=hod   ).map((data)=>data?.Idcard) : [];
   const { data: filterEmployeeData, isLoading, isError,error, refetch: ref_filter } = useGetUserBasicDetailsQuery({ Idcard: String(filterData), ismul: true });
+
+  useRecordNewRelicQueryError('EmployeeFilter.useGetFilterEmployeesQuery', filterError);
+  useRecordNewRelicQueryError('EmployeeFilter.useGetUserBasicDetailsQuery', error);
 
   useEffect(() => {
     if (filterData.length > 0) {

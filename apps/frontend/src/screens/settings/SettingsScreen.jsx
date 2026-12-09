@@ -26,6 +26,7 @@ import { commonMastersApi } from '../../store/api/commonMastersApi';
 import { permissionApi } from '../../store/api/permissionApi';
 import AttendanceApi from '../../store/api/attendanceApi';
 import { useAppTheme } from '../../theme';
+import { recordNewRelicErrorEvent } from '../../utils/NewRelicLogger';
 
 const API_SLICES = [
   UsersApi,
@@ -96,8 +97,16 @@ export default function SettingsScreen() {
   }, [dispatch]);
 
   const handleToggleKmEntry = async (value) => {
+    const saved = await setKmEntrySetting(value);
+    if (!saved) {
+      recordNewRelicErrorEvent(
+        'SettingsScreen.handleToggleKmEntry',
+        new Error('Failed to save KM entry preference'),
+      );
+      Alert.alert('Setting not saved', 'Unable to save the KM entry preference. Please try again.');
+      return;
+    }
     setKmEntry(value);
-    await setKmEntrySetting(value);
     dispatch(setKmEntryEnabled(value));
   };
 
@@ -105,6 +114,7 @@ export default function SettingsScreen() {
     try {
       await setThemeMode(enabled ? 'dark' : 'light');
     } catch (error) {
+      recordNewRelicErrorEvent('SettingsScreen.handleToggleTheme', error);
       console.error('[Settings] Failed to save theme preference:', error);
       Alert.alert('Theme not changed', 'Unable to save your theme preference. Please try again.');
     }
@@ -125,6 +135,7 @@ export default function SettingsScreen() {
               clearDnsCache();
               Alert.alert('Success', 'Temporary cached data cleared.');
             } catch (error) {
+              recordNewRelicErrorEvent('SettingsScreen.clearCache', error);
               console.error('[Settings] Failed to clear cache:', error);
               Alert.alert('Error', 'Unable to clear cached data. Please try again.');
             }

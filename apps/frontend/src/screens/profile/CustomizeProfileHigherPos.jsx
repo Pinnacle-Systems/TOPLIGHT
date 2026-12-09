@@ -7,6 +7,7 @@ import LogoutButton from '../../ReusableComponents/LogOutButton'
 import CameraModal from '../Modal/CameraModal'
 import { useGetLastMonthSalaryQuery } from '../../redux/service/misDashboardService'
 import { NumbertoCurrency } from '../Utils/NumberToCurrency'
+import { useRecordNewRelicQueryError } from '../../utils/NewRelicLogger'
 
 
 const SalaryBoard=StyleSheet.create({
@@ -35,7 +36,8 @@ function CustomizeProfile_Higher_Pos({UserId}) {
 
     const [isCameraModal,setisCameraModel]=useState(false)
     const [profilepicture,setprofilepicture]=useState("")
-    const {data:LastMonthSalary}=useGetLastMonthSalaryQuery({Idcard:UserId?.UserId})
+    const {data:LastMonthSalary,error:salaryError}=useGetLastMonthSalaryQuery({Idcard:UserId?.UserId})
+    useRecordNewRelicQueryError('CustomizeProfile_Higher_Pos.useGetLastMonthSalaryQuery', salaryError)
     const LastMonthSalaryAmount=NumbertoCurrency(LastMonthSalary?.data?.salary || 0)
   return (
     <>

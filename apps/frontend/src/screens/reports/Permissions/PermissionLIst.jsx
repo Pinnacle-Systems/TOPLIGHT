@@ -20,6 +20,10 @@ import { useGet__per_categoryQuery, useGetHod_showable_dataQuery } from '../../.
 import FilterModel from '../../../components/filter_modal/FilterModel';
 import { useAppTheme } from '../../../theme';
 import { exportReportToPdf, exportReportToExcel, ExportReportModal } from '../../../utils/ReportExportUtils';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../../utils/NewRelicLogger';
 
 const PERMISSION_COLUMNS = [
     { key: '#', label: '#' },
@@ -51,11 +55,15 @@ const PermissionList = ({ navigation }) => {
     const [exportingType, setExportingType] = useState(null);
 
     const UserSelect = useSelector((state) => state?.UserDetails);
-    const { data: get_per_category, isLoading: get_cayegory_loading } = useGet__per_categoryQuery();
-    const { data, isLoading, isFetching } = useGetHod_showable_dataQuery({
+    const { data: get_per_category, error: categoryError, isLoading: get_cayegory_loading } = useGet__per_categoryQuery();
+    const { data, error: requestsError, isLoading, isFetching } = useGetHod_showable_dataQuery({
         params: My_permission ? { id: UserSelect?.UserId } : { hod: UserSelect?.UserId },
     });
-    const { data: employee, isLoading: loading_employee } = useGetEmployeeidsQuery();
+    const { data: employee, error: employeeError, isLoading: loading_employee } = useGetEmployeeidsQuery();
+
+    useRecordNewRelicQueryError('PermissionList.useGet__per_categoryQuery', categoryError);
+    useRecordNewRelicQueryError('PermissionList.useGetHod_showable_dataQuery', requestsError);
+    useRecordNewRelicQueryError('PermissionList.useGetEmployeeidsQuery', employeeError);
 
     const clearFilters = () => {
         setSearchQuery('');
@@ -123,6 +131,7 @@ const PermissionList = ({ navigation }) => {
             setExportModalVisible(false);
             setSingleItemToExport(null);
         } catch (err) {
+            recordNewRelicErrorEvent('PermissionList.handleExportPdf', err);
             Alert.alert('Export Error', err?.message || 'Failed to export PDF');
         } finally {
             setIsExporting(false);
@@ -149,6 +158,7 @@ const PermissionList = ({ navigation }) => {
             setExportModalVisible(false);
             setSingleItemToExport(null);
         } catch (err) {
+            recordNewRelicErrorEvent('PermissionList.handleExportExcel', err);
             Alert.alert('Export Error', err?.message || 'Failed to export Excel');
         } finally {
             setIsExporting(false);

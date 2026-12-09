@@ -18,6 +18,10 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useGetEmployeeIdsWithAttQuery } from '../../../store/api/userApi';
 import { useAppTheme } from '../../../theme';
 import { exportReportToPdf, exportReportToExcel, ExportReportModal } from '../../../utils/ReportExportUtils';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../../utils/NewRelicLogger';
 
 const formatTimeIST = (val) => {
     if (!val || val === '--:--' || val === '-' || val === 'null' || val === 'undefined') return '--:--';
@@ -108,6 +112,7 @@ export default function AttendanceList({ navigation }) {
 
     const {
         data: attendanceRes,
+        error: attendanceError,
         isLoading,
         isFetching,
         refetch,
@@ -121,6 +126,7 @@ export default function AttendanceList({ navigation }) {
         },
         { skip: !userIdcard }
     );
+    useRecordNewRelicQueryError('AttendanceList.useGetEmployeeIdsWithAttQuery', attendanceError);
 
     const rawList = useMemo(() => {
         if (!Array.isArray(attendanceRes?.data)) return [];
@@ -251,6 +257,7 @@ export default function AttendanceList({ navigation }) {
             setExportModalVisible(false);
             setSingleItemToExport(null);
         } catch (err) {
+            recordNewRelicErrorEvent('AttendanceList.handleExportPdf', err);
             Alert.alert('Export Error', err?.message || 'Failed to export PDF');
         } finally {
             setIsExporting(false);
@@ -281,6 +288,7 @@ export default function AttendanceList({ navigation }) {
             setExportModalVisible(false);
             setSingleItemToExport(null);
         } catch (err) {
+            recordNewRelicErrorEvent('AttendanceList.handleExportExcel', err);
             Alert.alert('Export Error', err?.message || 'Failed to export Excel');
         } finally {
             setIsExporting(false);

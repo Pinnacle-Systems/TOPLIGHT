@@ -14,6 +14,7 @@ import AllMonth from "../Month";
 import DailyInOutBody from '../in_out_modal/DailyInOutBody';
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
 import { useAppTheme } from '../../../../theme';
+import { recordNewRelicErrorEvent } from '../../../../utils/NewRelicLogger';
 
 const LOAD_TIMEOUT = 8000;
 
@@ -207,9 +208,14 @@ function WorkingDaysChart({ data, isLoading: GetDataLoad, UserId, year }) {
         case 'chartError':
           setIsLoading(false);
           setError(messageData.error || 'Chart failed to load');
+          recordNewRelicErrorEvent(
+            'WorkingDaysChart.webViewRender',
+            new Error(messageData.error || 'Chart failed to load'),
+          );
           break;
       }
     } catch (e) {
+      recordNewRelicErrorEvent('WorkingDaysChart.handleWebViewMessage', e);
       console.error("Error parsing WebView message:", e);
     }
   }, []);
@@ -282,7 +288,13 @@ function WorkingDaysChart({ data, isLoading: GetDataLoad, UserId, year }) {
           setSupportMultipleWindows={false}
             onContentProcessDidTerminate={() => webViewRef.current.reload()}
           onLoadStart={() => setIsLoading(true)}
-          onError={() => setError('WebView failed to load')}
+          onError={() => {
+            recordNewRelicErrorEvent(
+              'WorkingDaysChart.webViewLoad',
+              new Error('Chart WebView failed to load'),
+            );
+            setError('WebView failed to load');
+          }}
           javaScriptEnabled={true}
           startInLoadingState={true}
           onMessage={handleWebViewMessage}

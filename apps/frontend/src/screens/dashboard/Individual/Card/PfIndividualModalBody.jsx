@@ -8,6 +8,7 @@ import CustomText from '../../../../components/Text/CustomText'
 import { useGetMonthESIPFQuery } from '../../../../store/api/dashboardApi'
 import { NumbertoCurrency } from '../../../../components/Utils/NumberToCurrency'
 import { YearMonthRadio } from '../Widget/YearMonthRadio'
+import { useRecordNewRelicQueryError } from '../../../../utils/NewRelicLogger'
 
 function PfIndividualModalBody({CurrentPFAmt,CurrentYearandMonth,UserId}) {
     
@@ -29,6 +30,7 @@ function PfIndividualModalBody({CurrentPFAmt,CurrentYearandMonth,UserId}) {
         const {data:esiPfdata,error:err}=useGetMonthESIPFQuery({params:{
           Idcard:UserId,payperiod:pfMonth  &&  pfyear ? pfMonth+" "+pfyear : CurrentYearandMonth,type:mory
         }}) 
+        useRecordNewRelicQueryError('PfIndividualModalBody.useGetMonthESIPFQuery', err)
 
         
     

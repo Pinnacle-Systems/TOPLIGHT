@@ -30,6 +30,10 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useLoginUserMutation, useUpdate_user_fcmMutation } from '../../store/api/userApi';
 import { useAppTheme } from '../../theme';
 import { NavRef } from '../../components/Utils/NavigationRef';
+import {
+    recordNewRelicErrorEvent,
+    setNewRelicUserContext,
+} from '../../utils/NewRelicLogger';
 
 // Reusable components could go to src/components/common, but for Login completeness we ensure they are handled
 // You can extract these into `src/components/common` later
@@ -82,7 +86,9 @@ export default function LoginScreen() {
         }).start();
     }, []);
 
-
+    useEffect(() => {
+        setNewRelicUserContext(false);
+    }, []);
 
     useEffect(() => {
     
@@ -193,6 +199,7 @@ export default function LoginScreen() {
                 setError(data.message || 'Login failed, please try again.');
             }
         } catch (err) {
+            recordNewRelicErrorEvent('LoginScreen.handleLogin', err);
             console.log("Login Error:", err);
             if (err.status === 'FETCH_ERROR') setError('Network error: Unable to connect to the server.');
             else if (err.status === 'TIMEOUT_ERROR') setError('Connection Timeout: The server took too long to respond.');
@@ -250,6 +257,7 @@ export default function LoginScreen() {
                 });
             }
         } catch (err) {
+            recordNewRelicErrorEvent('LoginScreen.finalizeLogin.notificationSetup', err);
             console.log("FCM setup error:", err);
         }
         

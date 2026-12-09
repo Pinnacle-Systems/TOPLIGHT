@@ -21,6 +21,10 @@ import { useGetHod_showable_dataQuery } from '../../../store/api/LeaveApi';
 import FilterModel from '../../../components/filter_modal/FilterModel';
 import { useAppTheme } from '../../../theme';
 import { exportReportToPdf, exportReportToExcel, ExportReportModal } from '../../../utils/ReportExportUtils';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../../utils/NewRelicLogger';
 
 const LEAVE_COLUMNS = [
     { key: '#', label: '#' },
@@ -56,11 +60,15 @@ const LeaveList = ({ navigation }) => {
     const [exportingType, setExportingType] = useState(null);
 
     const UserSelect = useSelector((state) => state?.UserDetails);
-    const { data: get_per_category, isLoading: get_cayegory_loading } = useGet__per_categoryQuery();
-    const { data, isLoading, isFetching } = useGetHod_showable_dataQuery({
+    const { data: get_per_category, error: categoryError, isLoading: get_cayegory_loading } = useGet__per_categoryQuery();
+    const { data, error: requestsError, isLoading, isFetching } = useGetHod_showable_dataQuery({
         params: My_permission ? { id: UserSelect?.UserId } : { hod: UserSelect?.UserId },
     });
-    const { data: employee, isLoading: loading_employee } = useGetEmployeeidsQuery();
+    const { data: employee, error: employeeError, isLoading: loading_employee } = useGetEmployeeidsQuery();
+
+    useRecordNewRelicQueryError('LeaveList.useGet__per_categoryQuery', categoryError);
+    useRecordNewRelicQueryError('LeaveList.useGetHod_showable_dataQuery', requestsError);
+    useRecordNewRelicQueryError('LeaveList.useGetEmployeeidsQuery', employeeError);
 
     const clearFilters = () => {
         setSearchQuery('');
@@ -128,6 +136,7 @@ const LeaveList = ({ navigation }) => {
             setExportModalVisible(false);
             setSingleItemToExport(null);
         } catch (err) {
+            recordNewRelicErrorEvent('LeaveList.handleExportPdf', err);
             Alert.alert('Export Error', err?.message || 'Failed to export PDF');
         } finally {
             setIsExporting(false);
@@ -154,6 +163,7 @@ const LeaveList = ({ navigation }) => {
             setExportModalVisible(false);
             setSingleItemToExport(null);
         } catch (err) {
+            recordNewRelicErrorEvent('LeaveList.handleExportExcel', err);
             Alert.alert('Export Error', err?.message || 'Failed to export Excel');
         } finally {
             setIsExporting(false);

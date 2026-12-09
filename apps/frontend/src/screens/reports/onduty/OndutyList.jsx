@@ -32,6 +32,10 @@ import Entypo from 'react-native-vector-icons/Entypo';
 import FontAwesome5 from 'react-native-vector-icons/FontAwesome5';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import {
+  recordNewRelicErrorEvent,
+  useRecordNewRelicQueryError,
+} from '../../../utils/NewRelicLogger';
 
 const getOndutyImageUrl = () => {
   const baseUrl = (API_URL || '').replace(/\/+$/, '');
@@ -46,7 +50,10 @@ const OpenGoogleMaps = ({ latitude, longitude, style, children }) => {
       android: `geo:0,0?q=${latitude},${longitude}`,
       default: `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`,
     });
-    Linking.openURL(url).catch(err => console.warn('Could not open map:', err));
+    Linking.openURL(url).catch(err => {
+      recordNewRelicErrorEvent('OndutyList.openMapApp', err);
+      console.warn('Could not open map:', err);
+    });
   };
   return (
     <TouchableOpacity style={style} onPress={handleOpen}>
@@ -125,7 +132,7 @@ const OndutyList = ({ navigation }) => {
   const [singleItemToExport, setSingleItemToExport] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportingType, setExportingType] = useState(null);
-  const {data:get_all_vechile}=useGet__VechileQuery({})
+  const {data:get_all_vechile,error:vehicleError}=useGet__VechileQuery({})
 
   const [dimensions, setDimensions] = useState(Dimensions.get('window'));
   const isLandscape = dimensions.width > dimensions.height;
@@ -133,9 +140,11 @@ const OndutyList = ({ navigation }) => {
   // Redux data
   const UserSelect = useSelector((state) => state?.UserDetails);
   const reportUserId = UserSelect?.IDCARD || UserSelect?.UserId;
-  const { data, isLoading, isFetching } = useGetHod_showable_dataQuery({ 
+  const { data, error: requestsError, isLoading, isFetching } = useGetHod_showable_dataQuery({
     params: My_onduty ? { id: reportUserId } : { hod: reportUserId }
   });
+  useRecordNewRelicQueryError('OndutyList.useGet__VechileQuery', vehicleError);
+  useRecordNewRelicQueryError('OndutyList.useGetHod_showable_dataQuery', requestsError);
 
   // Derive available employees only from loaded onduty records (not all from DB query)
   const availableEmployees = useMemo(() => {
@@ -395,6 +404,7 @@ const OndutyList = ({ navigation }) => {
       setExportModalVisible(false);
       setSingleItemToExport(null);
     } catch (err) {
+      recordNewRelicErrorEvent('OndutyList.handleExportPdf', err);
       Alert.alert('Export Error', err?.message || 'Failed to export PDF');
     } finally {
       setIsExporting(false);
@@ -421,6 +431,7 @@ const OndutyList = ({ navigation }) => {
       setExportModalVisible(false);
       setSingleItemToExport(null);
     } catch (err) {
+      recordNewRelicErrorEvent('OndutyList.handleExportExcel', err);
       Alert.alert('Export Error', err?.message || 'Failed to export Excel');
     } finally {
       setIsExporting(false);

@@ -14,6 +14,7 @@ import {
     LOCATION_INTERVAL, 
     LOCATION_FASTEST_INTERVAL 
 } from '@env';
+import { recordNewRelicErrorEvent } from '../../../utils/NewRelicLogger';
 
 const { LocationTracker } = NativeModules;
 
@@ -35,6 +36,11 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
     const locationSubRef = useRef(null);
     const errorSubRef = useRef(null);
 
+    const reportLocationError = useCallback((error) => {
+        recordNewRelicErrorEvent('useLocationTracker.onLocationError', error);
+        onError?.(error);
+    }, [onError]);
+
     // Set up native event listeners
     useEffect(() => {
         if (!LocationTracker || Platform.OS !== 'android') return;
@@ -51,7 +57,7 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
         if (onError) {
             errorSubRef.current = emitterRef.current.addListener(
                 'onLocationError',
-                onError,
+                reportLocationError,
             );
         }
 
@@ -59,7 +65,7 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
             locationSubRef.current?.remove();
             errorSubRef.current?.remove();
         };
-    }, [onLocationUpdate, onError]);
+    }, [onLocationUpdate, onError, reportLocationError]);
 
     // Auto-restart tracking if app was killed mid-trip
     useEffect(() => {
@@ -70,7 +76,10 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
                     console.log('[LocationTracker] Tracking resumed after app restart');
                 }
             })
-            .catch((e) => console.warn('[LocationTracker] restartTrackingIfNeeded error:', e));
+            .catch((e) => {
+                recordNewRelicErrorEvent('useLocationTracker.restartTrackingIfNeeded', e);
+                console.warn('[LocationTracker] restartTrackingIfNeeded error:', e);
+            });
     }, [autoRestartOnMount]);
 
     /**
@@ -97,6 +106,7 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
             });
             console.log('[LocationTracker] Tracking started for docId:', docId);
         } catch (e) {
+            recordNewRelicErrorEvent('useLocationTracker.startTracking', e);
             console.error('[LocationTracker] startTracking error:', e);
         }
     }, []);
@@ -111,6 +121,7 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
             await LocationTracker.stopService();
             console.log('[LocationTracker] Tracking stopped');
         } catch (e) {
+            recordNewRelicErrorEvent('useLocationTracker.stopTracking', e);
             console.error('[LocationTracker] stopTracking error:', e);
         }
     }, []);
@@ -122,7 +133,8 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
         if (!LocationTracker || Platform.OS !== 'android') return false;
         try {
             return await LocationTracker.hasActiveTracking();
-        } catch {
+        } catch (error) {
+            recordNewRelicErrorEvent('useLocationTracker.hasActiveTracking', error);
             return false;
         }
     }, []);

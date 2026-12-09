@@ -16,6 +16,7 @@ import DashboardLoading from "./DashboardLoading";
 import { Common_Context } from "../../context/CommonContext";
 import MISDashboard from "./MISDashboard";
 import { useAppTheme } from "../../theme";
+import { recordNewRelicErrorEvent } from "../../utils/NewRelicLogger";
 
 // ─── Dashboard child ──────────────────────────────────────────────────────────
 function Index_child({ route, ...props }) {
@@ -48,15 +49,22 @@ function Index_child({ route, ...props }) {
 
                     // ✅ Update FCM if not set
                     if (!UserId?.fcm) {
-                        await update_fcm({ Idcard: UserId.UserId, fcm: tk });
+                        const updateResult = await update_fcm({ Idcard: UserId.UserId, fcm: tk });
+                        if (updateResult?.error) {
+                            recordNewRelicErrorEvent('IndexDashboard.updateFcmToken', updateResult.error);
+                        }
                     }
 
                     // ✅ Always update on token refresh
                     messaging().onTokenRefresh(async (newToken) => {
-                        await update_fcm({ Idcard: UserId.UserId, fcm: newToken });
+                        const updateResult = await update_fcm({ Idcard: UserId.UserId, fcm: newToken });
+                        if (updateResult?.error) {
+                            recordNewRelicErrorEvent('IndexDashboard.refreshFcmToken', updateResult.error);
+                        }
                     });
                 }
             } catch (error) {
+                recordNewRelicErrorEvent('IndexDashboard.registerFcmToken', error);
                 console.log('[FCM]', error);
                 // Alert.alert('Permission Error', error?.message || String(error));
             }

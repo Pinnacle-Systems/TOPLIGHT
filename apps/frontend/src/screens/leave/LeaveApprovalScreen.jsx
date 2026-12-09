@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
-    Animated,
     FlatList,
     Linking,
     Modal,
-    PanResponder,
     StyleSheet,
     Text,
     TextInput,
@@ -26,6 +24,11 @@ import { useGetPermissionRequestQuery } from '../../store/api/notificationApi';
 import { _FCM_SENDER } from '../../components/Utils/FCM';
 import socket from '../../utils/Socket';
 import { useAppTheme } from '../../theme';
+import SwipeableCard from '../../components/common/SwipeableCard';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 const getLeaveRequests = (params, apiData, processedDocIds) => {
     const requests = [];
@@ -80,101 +83,6 @@ const getErrorMessage = error => {
         : 'Unable to update this leave request. Please try again.';
 };
 
-// ── Swipeable Container Component ───────────────────────────────────────────
-function SwipeableCard({ children, onSwipeRight, onSwipeLeft, disabled, styles }) {
-    const panX = useRef(new Animated.Value(0)).current;
-    const threshold = 95;
-
-    const panResponder = useMemo(
-        () =>
-            PanResponder.create({
-                onStartShouldSetPanResponder: () => false,
-                onMoveShouldSetPanResponder: (_, gestureState) => {
-                    if (disabled) return false;
-                    return (
-                        Math.abs(gestureState.dx) > 18 &&
-                        Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
-                    );
-                },
-                onPanResponderMove: (_, gestureState) => {
-                    panX.setValue(Math.max(-140, Math.min(140, gestureState.dx)));
-                },
-                onPanResponderRelease: (_, gestureState) => {
-                    if (gestureState.dx > threshold) {
-                        Animated.timing(panX, {
-                            toValue: 140,
-                            duration: 140,
-                            useNativeDriver: true,
-                        }).start(() => {
-                            onSwipeRight?.();
-                            Animated.spring(panX, {
-                                toValue: 0,
-                                bounciness: 4,
-                                useNativeDriver: true,
-                            }).start();
-                        });
-                    } else if (gestureState.dx < -threshold) {
-                        Animated.timing(panX, {
-                            toValue: -140,
-                            duration: 140,
-                            useNativeDriver: true,
-                        }).start(() => {
-                            onSwipeLeft?.();
-                            Animated.spring(panX, {
-                                toValue: 0,
-                                bounciness: 4,
-                                useNativeDriver: true,
-                            }).start();
-                        });
-                    } else {
-                        Animated.spring(panX, {
-                            toValue: 0,
-                            bounciness: 6,
-                            useNativeDriver: true,
-                        }).start();
-                    }
-                },
-            }),
-        [disabled, onSwipeLeft, onSwipeRight, panX, threshold]
-    );
-
-    const approveOpacity = panX.interpolate({
-        inputRange: [0, 40, threshold],
-        outputRange: [0, 0.4, 1],
-        extrapolate: 'clamp',
-    });
-
-    const rejectOpacity = panX.interpolate({
-        inputRange: [-threshold, -40, 0],
-        outputRange: [1, 0.4, 0],
-        extrapolate: 'clamp',
-    });
-
-    return (
-        <View style={styles.swipeContainer}>
-            <Animated.View style={[styles.swipeAction, styles.swipeApprove, { opacity: approveOpacity }]}>
-                <MaterialCommunityIcons name="check-circle" size={24} color="#FFFFFF" />
-                <Text style={styles.swipeActionText}>Approve</Text>
-            </Animated.View>
-
-            <Animated.View style={[styles.swipeAction, styles.swipeReject, { opacity: rejectOpacity }]}>
-                <Text style={styles.swipeActionText}>Reject</Text>
-                <MaterialCommunityIcons name="close-circle" size={24} color="#FFFFFF" />
-            </Animated.View>
-
-            <Animated.View
-                style={[
-                    styles.swipeForeground,
-                    { transform: [{ translateX: panX }] },
-                ]}
-                {...panResponder.panHandlers}
-            >
-                {children}
-            </Animated.View>
-        </View>
-    );
-}
-
 // ── Compact Leave Request Card ──────────────────────────────────────────────
 function CompactLeaveCard({
     item,
@@ -223,7 +131,6 @@ function CompactLeaveCard({
             disabled={isBusy}
             onSwipeRight={onApprove}
             onSwipeLeft={onReject}
-            styles={styles}
         >
             <View style={styles.card}>
                 {/* 1. Header: Avatar + Employee + ID + Leave Type Badge + Status Pill */}
@@ -349,7 +256,12 @@ export default function LeaveApprovalScreen({ route, navigation }) {
         ? { hod: user?.IDCARD, hr: user?.IDCARD }
         : { emp: user?.IDCARD };
 
-    const { data: apiData, isLoading, refetch } = useGetPermissionRequestQuery(
+    const {
+        data: apiData,
+        error: requestsError,
+        isLoading,
+        refetch,
+    } = useGetPermissionRequestQuery(
         { params: queryParams },
         { skip: !user?.IDCARD, refetchOnMountOrArgChange: true }
     );
@@ -362,8 +274,11 @@ export default function LeaveApprovalScreen({ route, navigation }) {
     const [rejectReasonInput, setRejectReasonInput] = useState('');
     const [rejectReasonError, setRejectReasonError] = useState(false);
     const [updateStatus] = useRequestLeave_ApprovalMutation();
-    const { data: refreshTokenData } = useGet_refresh_tokenQuery();
+    const { data: refreshTokenData, error: refreshTokenError } = useGet_refresh_tokenQuery();
     const [fetchEmployeeToken] = useLazyGet_fcm_tokenQuery();
+
+    useRecordNewRelicQueryError('LeaveApprovalScreen.useGetPermissionRequestQuery', requestsError);
+    useRecordNewRelicQueryError('LeaveApprovalScreen.useGet_refresh_tokenQuery', refreshTokenError);
 
     useEffect(() => {
         setRequests(getLeaveRequests(params, apiData, processedDocIdsRef.current));
@@ -446,6 +361,7 @@ export default function LeaveApprovalScreen({ route, navigation }) {
                     approved: savedStatus === 'approved',
                 });
             } catch (socketError) {
+                recordNewRelicErrorEvent('LeaveApprovalScreen.handleAction.socketEmit', socketError);
                 console.warn('[LeaveApprovalScreen] Unable to emit approval update:', socketError);
             }
 
@@ -462,6 +378,7 @@ export default function LeaveApprovalScreen({ route, navigation }) {
                         );
                     }
                 } catch (notificationError) {
+                    recordNewRelicErrorEvent('LeaveApprovalScreen.handleAction.sendNotification', notificationError);
                     console.warn('[LeaveApprovalScreen] Unable to send approval notification:', notificationError);
                 }
             }
@@ -480,6 +397,7 @@ export default function LeaveApprovalScreen({ route, navigation }) {
                 try {
                     params.refresh({ force: true });
                 } catch (refreshError) {
+                    recordNewRelicErrorEvent('LeaveApprovalScreen.handleAction.refreshNotifications', refreshError);
                     console.warn('[LeaveApprovalScreen] Unable to refresh notifications:', refreshError);
                 }
             }
@@ -493,9 +411,12 @@ export default function LeaveApprovalScreen({ route, navigation }) {
                             ? params.all.filter(r => String(r?.docid || r?.docId) !== docid)
                             : undefined,
                     });
-                } catch {}
+                } catch (navigationError) {
+                    recordNewRelicErrorEvent('LeaveApprovalScreen.handleAction.setParams', navigationError);
+                }
             }
         } catch (error) {
+            recordNewRelicErrorEvent('LeaveApprovalScreen.handleAction', error);
             showMessage({
                 message: 'Unable to update request',
                 description: getErrorMessage(error),
@@ -531,6 +452,7 @@ export default function LeaveApprovalScreen({ route, navigation }) {
             const url = `tel:${number}`;
             await Linking.openURL(url);
         } catch (error) {
+            recordNewRelicErrorEvent('LeaveApprovalScreen.callEmployee', error);
             showMessage({
                 message: 'Unable to start a call',
                 description: error?.message || 'Could not open phone dialer on this device.',
@@ -545,6 +467,7 @@ export default function LeaveApprovalScreen({ route, navigation }) {
             try {
                 params.refresh({ force: true });
             } catch (err) {
+                recordNewRelicErrorEvent('LeaveApprovalScreen.handleRefresh', err);
                 console.warn('[LeaveApprovalScreen] Refresh callback error:', err);
             }
         }
@@ -727,8 +650,7 @@ export default function LeaveApprovalScreen({ route, navigation }) {
                                     placeholderTextColor={theme.colors.placeholder}
                                     multiline
                                     autoFocus
-                                    textAlignVertical="top"
-                                    style={styles.modalRejectInput}
+                                    textAlignVertical={"top"}
                                 />
                                 {rejectReasonError && (
                                     <Text style={{ color: '#E53935', fontSize: 12, marginTop: 2, marginBottom: 8 }}>
@@ -903,42 +825,6 @@ const createStyles = theme => StyleSheet.create({
     },
 
     // ── Swipeable Container Styles ──────────────────────────────────────────
-    swipeContainer: {
-        position: 'relative',
-        borderRadius: theme.radii.md,
-        overflow: 'hidden',
-    },
-    swipeAction: {
-        position: 'absolute',
-        top: 0,
-        bottom: 0,
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 18,
-        borderRadius: theme.radii.md,
-    },
-    swipeApprove: {
-        backgroundColor: theme.colors.success,
-        justifyContent: 'flex-start',
-        gap: theme.spacing.sm,
-    },
-    swipeReject: {
-        backgroundColor: theme.colors.danger,
-        justifyContent: 'flex-end',
-        gap: theme.spacing.sm,
-    },
-    swipeActionText: {
-        ...theme.typography.button,
-        color: '#FFFFFF',
-        fontSize: theme.fontSizes.sm,
-        fontFamily: theme.fontFamilies.bold,
-        fontWeight: theme.fontWeights.bold,
-    },
-    swipeForeground: {
-        backgroundColor: 'transparent',
-    },
-
     // ── Compact Card Styles ─────────────────────────────────────────────────
     card: {
         backgroundColor: theme.colors.surface,

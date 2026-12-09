@@ -18,6 +18,10 @@ import { Alert } from 'react-native';
 import { exportReportToPdf, exportReportToExcel, ExportReportModal } from '../../utils/ReportExportUtils';
 import { screenWidth } from '../../components/Utils/Screens';
 import { useAppTheme } from '../../theme';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 const ATTENDANCE_COLUMNS = [
     { key: '#', label: '#' },
@@ -59,6 +63,7 @@ export default function AttendanceReport({ navigation }) {
             });
             setExportModalVisible(false);
         } catch (err) {
+            recordNewRelicErrorEvent('DailyAttendanceReport.handleExportPdf', err);
             Alert.alert('Export Error', err?.message || 'Failed to export PDF');
         } finally {
             setIsExporting(false);
@@ -80,6 +85,7 @@ export default function AttendanceReport({ navigation }) {
             });
             setExportModalVisible(false);
         } catch (err) {
+            recordNewRelicErrorEvent('DailyAttendanceReport.handleExportExcel', err);
             Alert.alert('Export Error', err?.message || 'Failed to export Excel');
         } finally {
             setIsExporting(false);
@@ -97,10 +103,12 @@ export default function AttendanceReport({ navigation }) {
 
     const { 
       data, 
+      error: reportError,
       isLoading, 
       isFetching, 
       refetch 
     } = useGetMisDashboardOrdersInHandMonthWiseQuery({ params: { date: serializedDate } });
+    useRecordNewRelicQueryError('DailyAttendanceReport.useGetMisDashboardOrdersInHandMonthWiseQuery', reportError);
     
     const rawTableData = data?.data || [];
     

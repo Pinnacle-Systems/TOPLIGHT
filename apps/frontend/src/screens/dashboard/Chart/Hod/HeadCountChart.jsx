@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 import { View, StyleSheet, Alert } from 'react-native';
 import WebView from 'react-native-webview';
 import { useAppTheme } from '../../../../theme';
+import { recordNewRelicErrorEvent } from '../../../../utils/NewRelicLogger';
 
 const DepartmentGenderChart = ({ departmentData,setClickedGender,setopenModal,chnage_data }) => {
   const { theme } = useAppTheme();
@@ -17,6 +18,7 @@ const DepartmentGenderChart = ({ departmentData,setClickedGender,setopenModal,ch
         female: acc.female + (parseInt(cur.FEMALE)) || 0
       }), { male: 0, female: 0 });
     } catch (error) {
+      recordNewRelicErrorEvent('HeadCountChart.processData', error);
       console.error('Error processing chart data:', error);
       return { male: 0, female: 0 };
     }
@@ -193,6 +195,10 @@ const DepartmentGenderChart = ({ departmentData,setClickedGender,setopenModal,ch
         originWhitelist={['*']}
         source={{ html: htmlContent }}
         style={[styles.chart, { backgroundColor: theme.colors.surface }]}
+        onError={() => recordNewRelicErrorEvent(
+          'HeadCountChart.webViewLoad',
+          new Error('Headcount chart WebView failed to load'),
+        )}
         javaScriptEnabled={true}
       renderToHardwareTextureAndroid={true}
         domStorageEnabled={true}
@@ -213,6 +219,7 @@ const DepartmentGenderChart = ({ departmentData,setClickedGender,setopenModal,ch
               handleTooltipClick(message.data);
             }
           } catch (error) {
+            recordNewRelicErrorEvent('HeadCountChart.handleWebViewMessage', error);
             console.error('Error parsing message:', error);
           }
         }}

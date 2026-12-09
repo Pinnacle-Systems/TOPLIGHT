@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     FlatList,
@@ -13,9 +13,14 @@ import { Dropdown } from 'react-native-element-dropdown';
 import moment from 'moment';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { showMessage } from 'react-native-flash-message';
+import { useSelector } from 'react-redux';
 import { usePunchInMutation, usePunchOutMutation } from '../../store/api/attendanceApi';
 import { buildEmployeeAttendancePunchPayload } from './attendancePunchPayload';
 import { useAppTheme } from '../../theme';
+import {
+    recordNewRelicErrorEvent,
+    setNewRelicUserContext,
+} from '../../utils/NewRelicLogger';
 
 const formatTimeIST = (val) => {
     if (!val || val === '--:--' || val === '-' || val === 'null' || val === 'undefined') return '--:--';
@@ -236,8 +241,15 @@ export default function EmployeeAttendanceList({
     const [selectedEmployeeKey, setSelectedEmployeeKey] = useState(null);
     const [isDropdownFocus, setIsDropdownFocus] = useState(false);
     const [punchingEmployeeId, setPunchingEmployeeId] = useState(null);
+    const currentUser = useSelector((state) => state.UserDetails);
     const [punchIn] = usePunchInMutation();
     const [punchOut] = usePunchOutMutation();
+
+    useEffect(() => {
+        setNewRelicUserContext(Boolean(
+            currentUser?.IDCARD || currentUser?.UserId || currentUser?.Id,
+        ));
+    }, [currentUser]);
 
     // ── Dropdown Options ───────────────────────────────────────────────────
     const dropdownOptions = useMemo(() => {
@@ -330,6 +342,10 @@ export default function EmployeeAttendanceList({
                 : await punchOut(payload).unwrap();
 
             if (Number(result?.status) !== 1) {
+                recordNewRelicErrorEvent(
+                    'EmployeeAttendanceList.handleEmployeePunch.response',
+                    new Error('Employee attendance API returned a non-success response'),
+                );
                 showMessage({
                     message: 'Could not record attendance',
                     description: result?.message || 'Action failed. Please try again.',
@@ -349,6 +365,7 @@ export default function EmployeeAttendanceList({
                 const refreshRequest = onRefresh?.();
                 await refreshRequest?.unwrap?.();
             } catch (refreshError) {
+                recordNewRelicErrorEvent('EmployeeAttendanceList.refreshEmployeeList', refreshError);
                 showMessage({
                     message: 'Punch recorded, but the employee list could not refresh',
                     description:
@@ -361,6 +378,7 @@ export default function EmployeeAttendanceList({
                 });
             }
         } catch (punchError) {
+            recordNewRelicErrorEvent('EmployeeAttendanceList.handleEmployeePunch', punchError);
             showMessage({
                 message: 'Could not record attendance',
                 description:

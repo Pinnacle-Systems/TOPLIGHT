@@ -4,6 +4,7 @@ import WebView from 'react-native-webview'
 import CustomText from '../../../../components/Text/CustomText';
 import  MaterialIcons  from 'react-native-vector-icons/MaterialIcons';
 import { useAppTheme } from '../../../../theme';
+import { recordNewRelicErrorEvent } from '../../../../utils/NewRelicLogger';
 
 function DepartMentWisalary({data,setscroll,isLoading:GetDataLoad}) {
   const { theme } = useAppTheme();
@@ -182,7 +183,13 @@ const screenWidth = Dimensions.get('window').width;
     style={{ height: chartViewHeight, width: chartWidth - 70, backgroundColor: theme.colors.surface }}
     onLoadStart={() => setIsLoading(true)}
     onLoadEnd={() => setIsLoading(false)}
-    onError={() => setIsLoading(false)}
+    onError={() => {
+      recordNewRelicErrorEvent(
+        'DepartMentWisalary.webViewLoad',
+        new Error('Salary chart WebView failed to load'),
+      );
+      setIsLoading(false);
+    }}
   />
   <Modal
         visible={isModalVisible}

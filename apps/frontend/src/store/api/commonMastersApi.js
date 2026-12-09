@@ -14,7 +14,7 @@ export const commonMastersApi = createApi({
             return headers;
         },
     }),
-    tagTypes: ['commonMast', 'get_chat', 'common_delete', 'update_delete'],
+    tagTypes: ['commonMast', 'common_delete', 'update_delete'],
     endpoints: (builder) => ({
         getFinYear: builder.query({
             query: () => ({
@@ -47,17 +47,6 @@ export const commonMastersApi = createApi({
             }),
             providesTags: ['commonMast'],
         }),
-        getchat: builder.query({
-            query: (params) => ({
-                url: `${COMMON_MAST}/get_chat`,
-                method: 'GET',
-                params,
-                headers: {
-                    'Content-type': 'application/json; charset=UTF-8',
-                },
-            }),
-            providesTags: ['get_chat'],
-        }),
         getCompCodeData: builder.query({
             query: ({ params } = {}) => ({
                 url: `${COMMON_MAST}/getCompCodeData`,
@@ -81,18 +70,6 @@ export const commonMastersApi = createApi({
             }),
             invalidatesTags: ["common_delete"],
         }),
-        Addchat: builder.mutation({
-            query: (payload) => ({
-                url: `${COMMON_MAST}/chat`,
-                method: "POST",
-                body: payload,
-                params: payload?.params,
-                headers: {
-                    "Content-type": "application/json; charset=UTF-8",
-                },
-            }),
-            invalidatesTags: ["get_chat"],
-        }),
         update_Common: builder.mutation({
             query: (payload) => ({
                 url: `${COMMON_MAST}/update`,
@@ -115,8 +92,6 @@ export const {
     useGetCompCodeDataQuery,
     useUpdate_CommonMutation,
     useDelete_CommonMutation,
-    useGetchatQuery,
-    useAddchatMutation,
 } = commonMastersApi;
 
 export default commonMastersApi;

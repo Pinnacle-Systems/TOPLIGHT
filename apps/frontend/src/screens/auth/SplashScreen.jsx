@@ -8,6 +8,10 @@ import { useGet_Change_SettingsQuery } from '../../store/api/userApi';
 import { useDispatch } from 'react-redux';
 import { setUserDetails } from '../../store/slices/userDetailsSlice';
 import { useAppTheme } from '../../theme';
+import {
+    recordNewRelicErrorEvent,
+    setNewRelicUserContext,
+} from '../../utils/NewRelicLogger';
 
 const GRADIENT_CONFIG = { start: { x: 0, y: 0 }, end: { x: 1, y: 1 } };
 const LOADING_TIMEOUT = 10000;
@@ -31,10 +35,25 @@ const SplashScreen = React.memo(({ onAuthResolved }) => {
     const timeoutRef = useRef(null);
     const globalFallbackTimeoutRef = useRef(null);
 
-    const { data, isLoading: settings_loading } = useGet_Change_SettingsQuery(
+    const {
+        data,
+        isLoading: settings_loading,
+        isError: settings_failed,
+        error: settings_error,
+    } = useGet_Change_SettingsQuery(
         { params: { Idcard: IDCARD } },
         { skip: !IDCARD }
     );
+
+    useEffect(() => {
+        setNewRelicUserContext(Boolean(IDCARD));
+    }, [IDCARD]);
+
+    useEffect(() => {
+        if (!IDCARD || !settings_failed) return;
+
+        recordNewRelicErrorEvent('SplashScreen.useGet_Change_SettingsQuery', settings_error);
+    }, [IDCARD, settings_failed, settings_error]);
 
     const settings_data = useMemo(() => data?.data || {}, [data]);
 
@@ -68,6 +87,7 @@ const SplashScreen = React.memo(({ onAuthResolved }) => {
                     }
                 }
             } catch (error) {
+                recordNewRelicErrorEvent('SplashScreen.loadUserData', error);
                 console.error("AsyncStorage Error:", error);
                 if (isMounted) {
                     setAuthDestination(false);
@@ -106,10 +126,11 @@ const SplashScreen = React.memo(({ onAuthResolved }) => {
             const { success } = await Promise.race([biometricPromise, timeoutPromise]);
             return success;
         } catch (error) {
+            recordNewRelicErrorEvent('SplashScreen.handleBiometricVerification', error);
             console.error("Biometric error:", error);
             return false;
         }
-    }, []);
+    }, [IDCARD]);
 
     // 3. Animation & Handoff Logic
     useEffect(() => {
@@ -165,6 +186,7 @@ const SplashScreen = React.memo(({ onAuthResolved }) => {
                     }
                 });
             } catch (error) {
+                recordNewRelicErrorEvent('SplashScreen.animateAndHandoff', error);
                 console.error("Splash error:", error);
                 if (isMounted) {
                     if (globalFallbackTimeoutRef.current) clearTimeout(globalFallbackTimeoutRef.current);
@@ -182,7 +204,7 @@ const SplashScreen = React.memo(({ onAuthResolved }) => {
             textSlide.stopAnimation();
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
         };
-    }, [isUserDataLoaded, settings_loading, authDestination, settings_data, onAuthResolved, fadeAnim, logoScale, textSlide, handleBiometricVerification]);
+    }, [isUserDataLoaded, settings_loading, authDestination, settings_data, onAuthResolved, fadeAnim, logoScale, textSlide, handleBiometricVerification, IDCARD]);
 
     if (!isLoading && settings_loading) return null;
 

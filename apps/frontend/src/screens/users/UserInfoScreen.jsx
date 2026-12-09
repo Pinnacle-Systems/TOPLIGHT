@@ -10,6 +10,7 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import { useSelector } from 'react-redux';
 import { useGetMoreDetailsQuery } from '../../store/api/dashboardApi';
 import { useAppTheme } from '../../theme';
+import { useRecordNewRelicQueryError } from '../../utils/NewRelicLogger';
 
 const USER_DETAILS = [
     { key: 'GENDER', label: 'Gender', icon: 'account-outline' },
@@ -27,10 +28,11 @@ export default function UserInfoScreen() {
     const styles = useMemo(() => createStyles(theme), [theme]);
     const user = useSelector(state => state.UserDetails);
     const employeeId = String(user?.UserId || user?.IDCARD || user?.Idcard || '').trim();
-    const { data, isLoading, isError, refetch } = useGetMoreDetailsQuery(
+    const { data, error: detailsError, isLoading, isError, refetch } = useGetMoreDetailsQuery(
         { params: { Idcard: employeeId } },
         { skip: !employeeId },
     );
+    useRecordNewRelicQueryError('UserInfoScreen.useGetMoreDetailsQuery', detailsError);
     const details = Array.isArray(data?.data) ? data.data[0] : null;
 
     if (isLoading) {

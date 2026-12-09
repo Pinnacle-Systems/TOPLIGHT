@@ -28,6 +28,10 @@ import { _FCM_SENDER } from '../../components/Utils/FCM';
 import socket from '../../utils/Socket';
 import { useAppTheme } from '../../theme';
 import { formatUserFriendlyError } from '../../utils/userFriendlyError';
+import {
+    recordNewRelicErrorEvent,
+    useRecordNewRelicQueryError,
+} from '../../utils/NewRelicLogger';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HALF_DAY_OPTIONS = [
@@ -145,30 +149,55 @@ export default function LeaveEntryScreen() {
     const [datePicker, setDatePicker] = useState(null);
     const isSubmittingRef = useRef(false);
 
-    const { data: categoryData, isLoading: categoriesLoading, isError: categoriesError } =
+    const {
+        data: categoryData,
+        error: categoriesQueryError,
+        isLoading: categoriesLoading,
+        isError: categoriesError,
+    } =
         useGet__per_categoryQuery({ type: 'leave' });
-    const { data: financialYearData, isLoading: financialYearsLoading, isError: financialYearsError } =
+    const {
+        data: financialYearData,
+        error: financialYearsQueryError,
+        isLoading: financialYearsLoading,
+        isError: financialYearsError,
+    } =
         useGetCurrent_FinYearQuery();
-    const { data: leaveCodeData, isLoading: leaveCodesLoading, isError: leaveCodesError } =
+    const {
+        data: leaveCodeData,
+        error: leaveCodesQueryError,
+        isLoading: leaveCodesLoading,
+        isError: leaveCodesError,
+    } =
         useGet_LcodeQuery();
-    const { data: documentData, refetch: refetchDocument } = useGetDocIDQuery();
-    const { data: refreshTokenData } = useGet_refresh_tokenQuery();
+    const { data: documentData, error: documentQueryError, refetch: refetchDocument } = useGetDocIDQuery();
+    const { data: refreshTokenData, error: refreshTokenError } = useGet_refresh_tokenQuery();
     const shouldFetchHod = (approvalType === 'HOD' || approvalType === 'BOTH') && Boolean(hod && hod !== 'null');
     const shouldFetchHr = (approvalType === 'HR' || approvalType === 'BOTH') && Boolean(hr && hr !== 'null');
-    const { data: hodTokenData } = useGet_hod_tokenQuery(
+    const { data: hodTokenData, error: hodTokenError } = useGet_hod_tokenQuery(
         { params: { hod } },
         { skip: !shouldFetchHod },
     );
-    const { data: hrTokenData } = useGet_hod_tokenQuery(
+    const { data: hrTokenData, error: hrTokenError } = useGet_hod_tokenQuery(
         { params: { hod: hr } },
         { skip: !shouldFetchHr },
     );
     const [fetchLeaveBalance, {
         currentData: leaveBalanceData,
+        error: balanceQueryError,
         isFetching: balanceLoading,
         isError: balanceError,
     }] = useLazyGet_lcode_leave_availableQuery();
     const [addRequestLeave, { isLoading: submitting }] = useAdd_requestLeaveMutation();
+
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGet__per_categoryQuery', categoriesQueryError);
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGetCurrent_FinYearQuery', financialYearsQueryError);
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGet_LcodeQuery', leaveCodesQueryError);
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGetDocIDQuery', documentQueryError);
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGet_refresh_tokenQuery', refreshTokenError);
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGet_hod_tokenQuery.hod', hodTokenError);
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGet_hod_tokenQuery.hr', hrTokenError);
+    useRecordNewRelicQueryError('LeaveEntryScreen.useGet_lcode_leave_availableQuery', balanceQueryError);
 
     const categories = useMemo(
         () => (Array.isArray(categoryData?.data) ? categoryData.data : []),
@@ -537,6 +566,7 @@ export default function LeaveEntryScreen() {
                     ...response.data,
                 });
             } catch (notificationError) {
+                recordNewRelicErrorEvent('LeaveEntryScreen.submitLeaveRequest.socketEmit', notificationError);
                 console.warn('Leave request socket notification failed:', notificationError);
             }
 
@@ -547,6 +577,7 @@ export default function LeaveEntryScreen() {
                     try {
                         await _FCM_SENDER(senderToken, hodTokenData.data.fcm, noteTitle, 'Leave Request');
                     } catch (notificationError) {
+                        recordNewRelicErrorEvent('LeaveEntryScreen.submitLeaveRequest.sendHodNotification', notificationError);
                         console.warn('[LeaveEntryScreen] HOD FCM notification error:', notificationError);
                     }
                 }
@@ -554,6 +585,7 @@ export default function LeaveEntryScreen() {
                     try {
                         await _FCM_SENDER(senderToken, hrTokenData.data.fcm, noteTitle, 'Leave Request');
                     } catch (notificationError) {
+                        recordNewRelicErrorEvent('LeaveEntryScreen.submitLeaveRequest.sendHrNotification', notificationError);
                         console.warn('[LeaveEntryScreen] HR FCM notification error:', notificationError);
                     }
                 }
@@ -568,6 +600,7 @@ export default function LeaveEntryScreen() {
             setReason('');
             refetchDocument();
         } catch (error) {
+            recordNewRelicErrorEvent('LeaveEntryScreen.submitLeaveRequest', error);
             const friendlyDesc = formatUserFriendlyError(error, 'The leave request could not be saved. Please check connection and try again.');
             showMessage({
                 message: 'Leave Request Failed',
