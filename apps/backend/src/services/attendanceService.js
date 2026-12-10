@@ -4,6 +4,7 @@ import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { prisma_Connector } from "../config/prismaConfig.js";
 import { logServiceError } from "../utils/logger.js";
 import { getAttendanceSourceMarker } from "./attendanceSourceMarker.js";
+import { resolvePunchTime } from "./attendancePunchTime.js";
 
 async function resolvePunchTarget(req, res) {
   const requesterIdcard = String(req?.headers?.idcard || "").trim();
@@ -46,7 +47,7 @@ async function resolvePunchTarget(req, res) {
       return null;
     }
 
-    console.log("Requester:",targetCompCode, requester);
+    console.log("Requester:", targetCompCode, requester);
 
     if (!requester.isAdmin) {
       const hasCompanyAccess = requester.companies.some(
@@ -101,40 +102,40 @@ async function getLastPunchToday(connection, COMPCODE, Idcard) {
 // SHARED HELPER â€” INSERT a new punch row
 // ---------------------------------------------------------------------------
 
-function parseTimeToOracleString(timeInput, fallbackDate = new Date()) {
-  if (!timeInput) {
-    return formatDateToOracle(fallbackDate).split(" ")[1];
-  }
-  if (typeof timeInput === 'string') {
-    const trimmed = timeInput.trim();
-    if (/^\d{2}:\d{2}:\d{2}$/.test(trimmed)) {
-      return trimmed;
-    }
-    if (/^\d{1,2}:\d{2}$/.test(trimmed)) {
-      const [h, m] = trimmed.split(':');
-      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
-    }
-    if (/am|pm/i.test(trimmed)) {
-      const match = trimmed.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)$/i);
-      if (match) {
-        let h = parseInt(match[1], 10);
-        const m = match[2];
-        const s = match[3] || '00';
-        const isPM = match[4].toLowerCase() === 'pm';
-        if (isPM && h < 12) h += 12;
-        if (!isPM && h === 12) h = 0;
-        return `${String(h).padStart(2, '0')}:${m}:${s}`;
+async function resolveAuthorizedPunchTime(req, target, lastPunch, actionType) {
+  const rawTime = req.body?.atttime ?? req.body?.punchTime ?? req.body?.time;
+  const hasManualTime = rawTime != null && String(rawTime).trim() !== "";
+  let allowManual = Boolean(target?.isDelegatedPunch);
+
+  if (!allowManual && hasManualTime && req.body?.manual) {
+    const requesterIdcard = String(req?.headers?.idcard || "").trim();
+    if (requesterIdcard) {
+      const requester = await prisma_Connector.user.findUnique({
+        where: { idCard: requesterIdcard },
+        select: { idCard: true, isAdmin: true, level: true },
+      });
+      const level = String(requester?.level || "").toLowerCase();
+      if (requester?.isAdmin || level === "admin" || level === "hod" || level === "hr") {
+        allowManual = true;
+      } else if (requester?.idCard) {
+        const subordinate = await prisma_Connector.user.findFirst({
+          where: { OR: [{ hod: requester.idCard }, { hr: requester.idCard }] },
+          select: { idCard: true },
+        });
+        allowManual = Boolean(subordinate);
       }
     }
   }
-  const formatted = formatDateToOracle(timeInput);
-  if (formatted && formatted.includes(' ')) {
-    return formatted.split(' ')[1];
-  }
-  return formatDateToOracle(fallbackDate).split(" ")[1];
+
+  return resolvePunchTime({
+    rawTime,
+    allowManual,
+    lastPunch,
+    actionType,
+  });
 }
 
-async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, atttime, empname, sourceMarker }) {
+async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, atttime, empname, sourceMarker ,HREMPLOYMASTID}) {
   const UNQID = String(generateUniqueId_Number());
   const now = new Date();
   const istFormatted = formatDateToOracle(now) || "";
@@ -147,15 +148,15 @@ async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, attti
     + dateStr
     + String(actualTime).substring(0, 8);
 
-  const attDateTimeStr = `${yyyy}-${mm}-${dd} ${actualTime}`;
+  const attDateTimeStr = `${yyyy}-${mm}-${dd}`;
 
   const sql = `
     INSERT INTO ${COMPCODE}ATT (
       ATTDATE, ATTTIME, COMPCODE, IDCARD,
-      USERNAME, IPADD, INOUT, PMNO, UNQID, CHK, DTYPE
+      USERNAME, IPADD, INOUT, PMNO, UNQID, CHK, DTYPE ,HREMPLOYMASTID
     ) VALUES (
-      TO_DATE(:ATTDATE_TIME, 'YYYY-MM-DD HH24:MI:SS'), :ATTTIME, :COMPCODE, :IDCARD,
-      :USERNAME, :IPADD, :INOUT, :PMNO, :UNQID, :CHK, :DTYPE
+      TO_DATE(:ATTDATE_TIME, 'YYYY-MM-DD'), :ATTTIME, :COMPCODE, :IDCARD,
+      :USERNAME, :IPADD, :INOUT, :PMNO, :UNQID, :CHK, :DTYPE ,:HREMPLOYMASTID
     )
   `;
 
@@ -170,11 +171,48 @@ async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, attti
     PMNO: pmno,
     UNQID,
     CHK,                        // max 28 chars
-    DTYPE: "MOB-ACTUAL",
+    DTYPE: "ACTUAL",
+    HREMPLOYMASTID:HREMPLOYMASTID
   };
 
   const result = await connection.execute(sql, binds);
   return { result, UNQID };
+}
+
+
+ async function getUserDetails({Idcard  ,COMPCODE},res) {
+    const connection = await getConnection(res)
+    try {
+     
+            const sql=`  
+SELECT B.HREMPLOYMASTID
+FROM HREMPLOYMAST A
+ JOIN HREMPLOYDETAILS B ON A.HREMPLOYMASTID=B.HREMPLOYMASTID
+JOIN GTDESIGNATIONMAST C ON C.GTDESIGNATIONMASTID=B.DESIGNATION
+JOIN GTDEPTDESGMAST D ON D.GTDEPTDESGMASTID=B.DEPTNAME
+JOIN GTCOMPMAST CM ON  CM.GTCOMPMASTID=A.COMPCODE 
+left join  HRECONTACTDETAILS E on E.HREMPLOYMASTID=A.HREMPLOYMASTID
+WHERE A.IDCARDNO=:IDCARDNO and CM.COMPCODE=:COMPCODE
+`
+            const result =await connection.execute(sql,{COMPCODE,IDCARDNO:Idcard})  
+       const resp = result?.rows[0]
+       
+        return  {
+           HREMPLOYMASTID: resp[0]
+          } 
+
+
+          
+
+        }
+    
+    catch (err) {
+      logServiceError('UserService:getUserDetails', err, req);
+        console.log(err)
+    }
+    finally {
+        await connection.close()
+    }
 }
 
 
@@ -184,14 +222,13 @@ async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, attti
 // Body    : { idcard, compcode, empname, manual? }
 // ---------------------------------------------------------------------------
 export async function punchIn(req, res) {
-  const { empname } = req.body || {};
+  const { empname ,HREMPLOYMASTID } = req.body || {};
   let connection;
   let stage = "resolve-target";
   let targetTable = null;
 
   try {
     const target = await resolvePunchTarget(req, res);
-
     console.log("punchIn target:", target);
     if (!target) return;
     const { COMPCODE, Idcard, isDelegatedPunch } = target;
@@ -203,6 +240,10 @@ export async function punchIn(req, res) {
     stage = "connect";
     connection = await getConnection();
 
+
+     if(!HREMPLOYMASTID){
+     req.body.HREMPLOYMASTID   = await(await getUserDetails({Idcard:Idcard , COMPCODE:COMPCODE},res)).HREMPLOYMASTID
+    }
     // 1. Check last punch â€” must be INOUT=0 (OUT) or no row at all to allow IN
     stage = "read-last-punch";
     const lastPunch = await getLastPunchToday(connection, COMPCODE, Idcard);
@@ -218,10 +259,18 @@ export async function punchIn(req, res) {
     }
 
     // 2. lastPunch is null (no punch today) OR lastPunch.inout === 0 (last was OUT)
-    //    Both cases allow a new PUNCH IN — use exact backend system time (IST)
+    //    Both cases allow a new PUNCH IN — manual time for employee punches, or backend IST
     const now = new Date();
-    const istFormatted = formatDateToOracle(now) || "";
-    const inTime = istFormatted.split(" ")[1];
+    const resolvedTime = await resolveAuthorizedPunchTime(req, target, lastPunch, "IN");
+    if (!resolvedTime.ok) {
+      return res.status(resolvedTime.statusCode || 400).json({
+        status: 0,
+        message: resolvedTime.error,
+      });
+    }
+    const inTime = resolvedTime.time;
+
+    
 
     stage = "insert-punch";
     const { result, UNQID } = await insertPunchRow(connection, {
@@ -232,6 +281,7 @@ export async function punchIn(req, res) {
       atttime: inTime,
       empname,
       sourceMarker,
+      HREMPLOYMASTID
     });
 
     if (!result?.rowsAffected || result.rowsAffected < 1) {
@@ -307,10 +357,16 @@ export async function punchOut(req, res) {
       });
     }
 
-    // 2. lastPunch.inout === 1 → valid, insert OUT row — use exact backend system time (IST)
+    // 2. lastPunch.inout === 1 → valid, insert OUT row — manual time for employee punches, or backend IST
     const now = new Date();
-    const istFormatted = formatDateToOracle(now) || "";
-    const outTime = istFormatted.split(" ")[1];
+    const resolvedTime = await resolveAuthorizedPunchTime(req, target, lastPunch, "OUT");
+    if (!resolvedTime.ok) {
+      return res.status(resolvedTime.statusCode || 400).json({
+        status: 0,
+        message: resolvedTime.error,
+      });
+    }
+    const outTime = resolvedTime.time;
 
     const { result, UNQID } = await insertPunchRow(connection, {
       COMPCODE,
@@ -588,7 +644,7 @@ function formatHumanDuration(totalSeconds) {
 // ---------------------------------------------------------------------------
 // GET ATTENDANCE APPROVAL LIST FROM PSSATT
 // ---------------------------------------------------------------------------
-export async function fetchAttendanceApprovalItems(connection, { COMPCODE, includeAll = false } = {}) {
+export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subordinate, includeAll = false } = {}) {
   const rowLimit = includeAll ? '' : 'WHERE ROWNUM <= 200';
   const sql = `
     SELECT 
@@ -607,7 +663,7 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE, inclu
       SELECT ATTDATE, ATTTIME, COMPCODE, IDCARD, INOUT, PMNO, UNQID, USERNAME, DTYPE, APPROVAL_STATUS
       FROM ${COMPCODE}ATT
       WHERE IDCARD IS NOT NULL
-        AND (APPROVAL_STATUS IS NULL OR LOWER(APPROVAL_STATUS) NOT IN ('approved', 'rejected'))
+        AND (APPROVAL_STATUS IS NULL OR LOWER(APPROVAL_STATUS) NOT IN ('approved', 'rejected')) AND IDCARD IN(${subordinate})
       ORDER BY ATTDATE DESC, ATTTIME DESC
     )
     ${rowLimit}
@@ -671,7 +727,7 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE, inclu
       users.forEach(u => {
         if (u.idCard) userMap[String(u.idCard).trim()] = u.userName;
       });
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const list = Object.values(groups).map(item => {
@@ -729,14 +785,18 @@ export async function getAttendanceApprovalList(req, res) {
         select: { level: true, isAdmin: true },
       })
       : null;
+
+
     const includeAll = Boolean(
       requester?.isAdmin || String(requester?.level || '').toLowerCase() === 'admin'
     );
 
+    const  isSuperiorsEmployees =  await prisma_Connector.user.findMany({ where : {OR : [{hod:requesterId , hr:requesterId}]} })
+    const  subordinate = isSuperiorsEmployees?.map((employee) => employee.idCard)?.toString()
     connection = await getConnection();
     if (!connection) return res.status(500).json({ status: 0, message: "Database connection failed", data: [] });
 
-    const data = await fetchAttendanceApprovalItems(connection, { COMPCODE, includeAll });
+    const data = await fetchAttendanceApprovalItems(connection, { COMPCODE ,  subordinate , includeAll });
     return res.status(200).json({ status: 1, data });
   } catch (err) {
     logServiceError("AttendanceService:getAttendanceApprovalList", err, req);
@@ -771,7 +831,7 @@ export async function requestAttendance_Approval(req, res) {
       rejectReason,
       reason,
     } = req.body || {};
-     const COMPCODE = String(req?.headers?.compcode).toUpperCase();
+    const COMPCODE = String(req?.headers?.compcode).toUpperCase();
 
     const approvalStatus = String(approval || status || '').trim().toLowerCase();
     if (!['approved', 'rejected', 'pending'].includes(approvalStatus)) {
@@ -803,7 +863,7 @@ export async function requestAttendance_Approval(req, res) {
           select: { idCard: true },
         });
         if (found?.idCard) return String(found.idCard).trim();
-      } catch (_) {}
+      } catch (_) { }
       return candidate;
     }
 

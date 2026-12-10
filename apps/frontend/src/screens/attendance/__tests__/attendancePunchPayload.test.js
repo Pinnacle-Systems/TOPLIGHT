@@ -48,4 +48,36 @@ describe('attendance punch payloads', () => {
     });
     expectNoLocationFields(payload);
   });
+
+  test('delegated punch includes formatted 24h atttime when punchTime is a Date or time string', () => {
+    const pickedDate = new Date(2026, 11, 9, 9, 35, 12);
+    const payloadFromDate = buildEmployeeAttendancePunchPayload({
+      idcard: 'EMP002',
+      compcode: 'TLT',
+      empname: 'Kumar S',
+      punchTime: pickedDate,
+    });
+    expect(payloadFromDate).toEqual({
+      idcard: 'EMP002',
+      compcode: 'TLT',
+      empname: 'Kumar S',
+      manual: true,
+      atttime: '09:35:12',
+    });
+    expectNoLocationFields(payloadFromDate);
+
+    const payloadFrom12h = buildEmployeeAttendancePunchPayload({
+      idcard: 'EMP002',
+      compcode: 'TLT',
+      empname: 'Kumar S',
+      punchTime: '06:15 PM',
+    });
+    expect(payloadFrom12h).toEqual({
+      idcard: 'EMP002',
+      compcode: 'TLT',
+      empname: 'Kumar S',
+      manual: true,
+      atttime: '18:15:00',
+    });
+  });
 });

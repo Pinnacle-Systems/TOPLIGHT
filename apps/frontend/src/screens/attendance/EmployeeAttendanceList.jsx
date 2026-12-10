@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     FlatList,
     Platform,
     RefreshControl,
@@ -16,11 +17,14 @@ import { showMessage } from 'react-native-flash-message';
 import { useSelector } from 'react-redux';
 import { usePunchInMutation, usePunchOutMutation } from '../../store/api/attendanceApi';
 import { buildEmployeeAttendancePunchPayload } from './attendancePunchPayload';
+import ManualPunchTimeModal from './ManualPunchTimeModal';
 import { useAppTheme } from '../../theme';
 import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
 } from '../../utils/NewRelicLogger';
+import { useGetUserBasicDetailsQuery } from '../../store/api/userApi';
+
 
 const formatTimeIST = (val) => {
     if (!val || val === '--:--' || val === '-' || val === 'null' || val === 'undefined') return '--:--';
@@ -241,7 +245,10 @@ export default function EmployeeAttendanceList({
     const [selectedEmployeeKey, setSelectedEmployeeKey] = useState(null);
     const [isDropdownFocus, setIsDropdownFocus] = useState(false);
     const [punchingEmployeeId, setPunchingEmployeeId] = useState(null);
+    const [pendingPunchModal, setPendingPunchModal] = useState(null);
+    const [punchModalError, setPunchModalError] = useState('');
     const currentUser = useSelector((state) => state.UserDetails);
+
     const [punchIn] = usePunchInMutation();
     const [punchOut] = usePunchOutMutation();
 
@@ -315,8 +322,25 @@ export default function EmployeeAttendanceList({
 
     const errorText = error?.data?.message || error?.data?.error || error?.error;
 
-    // Direct 1-tap punch for employee using backend exact system time (IST)
-    const handleEmployeePunch = async (employee, type) => {
+    const openPunchTimeModal = (employee, type) => {
+        const idcard = String(employee?.idcard || employee?.IDCARD || '').trim();
+        const compcode = String(employee?.compcode || employee?.COMPCODE || '').trim();
+
+        if (!idcard || !compcode) {
+            showMessage({
+                message: 'Cannot record attendance',
+                description: 'Employee ID or company code is missing.',
+                type: 'danger',
+            });
+            return;
+        }
+
+        setPunchModalError('');
+        setPendingPunchModal({ employee, type });
+    };
+
+    // Punch for employee with manually selected time (IST)
+    const handleEmployeePunch = async (employee, type, punchTime) => {
         const idcard = String(employee?.idcard || employee?.IDCARD || '').trim();
         const compcode = String(employee?.compcode || employee?.COMPCODE || '').trim();
         const empname = employee?.empname || employee?.EMPNAME || 'Employee';
@@ -331,28 +355,36 @@ export default function EmployeeAttendanceList({
         }
 
         setPunchingEmployeeId(idcard);
+        setPunchModalError('');
         try {
             const payload = buildEmployeeAttendancePunchPayload({
                 idcard,
                 compcode,
                 empname,
+                punchTime,
+                currentUser
             });
             const result = type === 'IN'
                 ? await punchIn(payload).unwrap()
                 : await punchOut(payload).unwrap();
 
             if (Number(result?.status) !== 1) {
+                const failureMessage = result?.message || 'Action failed. Please try again.';
                 recordNewRelicErrorEvent(
                     'EmployeeAttendanceList.handleEmployeePunch.response',
                     new Error('Employee attendance API returned a non-success response'),
                 );
+                setPunchModalError(failureMessage);
                 showMessage({
                     message: 'Could not record attendance',
-                    description: result?.message || 'Action failed. Please try again.',
+                    description: failureMessage,
                     type: 'danger',
                 });
                 return;
             }
+
+            setPendingPunchModal(null);
+            setPunchModalError('');
 
             const recordedTime = result?.data?.inTime || result?.data?.outTime;
             const formattedTime = recordedTime ? formatTimeIST(recordedTime) : 'Recorded';
@@ -378,15 +410,17 @@ export default function EmployeeAttendanceList({
                 });
             }
         } catch (punchError) {
+            const errorDescription =
+                punchError?.data?.message ||
+                punchError?.data?.error ||
+                punchError?.error ||
+                punchError?.message ||
+                'Please try again.';
             recordNewRelicErrorEvent('EmployeeAttendanceList.handleEmployeePunch', punchError);
+            setPunchModalError(errorDescription);
             showMessage({
                 message: 'Could not record attendance',
-                description:
-                    punchError?.data?.message ||
-                    punchError?.data?.error ||
-                    punchError?.error ||
-                    punchError?.message ||
-                    'Please try again.',
+                description: errorDescription,
                 type: 'danger',
             });
         } finally {
@@ -520,7 +554,7 @@ export default function EmployeeAttendanceList({
                     renderItem={({ item }) => (
                         <EmployeeCard
                             employee={item}
-                            onPunch={handleEmployeePunch}
+                            onPunch={openPunchTimeModal}
                             isPunching={punchingEmployeeId === String(item?.idcard || item?.IDCARD || '').trim()}
                             isPunchBusy={Boolean(punchingEmployeeId)}
                             theme={theme}
@@ -564,6 +598,28 @@ export default function EmployeeAttendanceList({
                     )}
                 />
             )}
+
+            <ManualPunchTimeModal
+                visible={Boolean(pendingPunchModal)}
+                employee={pendingPunchModal?.employee}
+                punchType={pendingPunchModal?.type || 'IN'}
+                isSubmitting={Boolean(punchingEmployeeId)}
+                serverError={punchModalError}
+                onClearError={() => setPunchModalError('')}
+                onCancel={() => {
+                    if (punchingEmployeeId) return;
+                    setPendingPunchModal(null);
+                    setPunchModalError('');
+                }}
+                onConfirm={(selectedTime) => {
+                    if (!pendingPunchModal) return;
+                    handleEmployeePunch(
+                        pendingPunchModal.employee,
+                        pendingPunchModal.type,
+                        selectedTime,
+                    );
+                }}
+            />
         </View>
     );
 }

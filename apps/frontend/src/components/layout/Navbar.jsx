@@ -26,6 +26,12 @@ import NotificationModal from '../Modal/NotificationModal';
 import { useGetUserMobDataQuery } from '../../store/api/dashboardApi';
 import { useAppTheme } from '../../theme';
 import { Common_Context } from '../../context/CommonContext';
+import {
+  extractUserIdCard,
+  filterNavbarCompanies,
+  getNavbarCompanyRestriction,
+  normalizeCompanyCode,
+} from '../../utils/companyAccess';
 
 // Reanimated for bell
 import Animated, {
@@ -40,21 +46,6 @@ import Animated, {
 const ANGLE = 15;
 const TIME = 100;
 const EASING = Easing.elastic(1.5);
-
-const normalizeCompanyCode = value =>
-  String(value || '')
-    .trim()
-    .toUpperCase();
-
-const removeDuplicateCompanies = companies => {
-  const seenCodes = new Set();
-  return companies.filter(company => {
-    const code = normalizeCompanyCode(company?.value);
-    if (!code || seenCodes.has(code)) return false;
-    seenCodes.add(code);
-    return true;
-  });
-};
 
 export default function Navbar({ openSidebar, setopenSidebar }) {
   const { theme } = useAppTheme();
@@ -172,31 +163,16 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
     transform: [{ rotateZ: `${rotation.value}deg` }],
   }));
 
-  const hasSelectedRoleOnPage = Array.isArray(rolesOnPage) && rolesOnPage.some(
-    role =>
-      role?.isdefault === 1 ||
-      role?.isdefault === true ||
-      role?.isdefault === '1' ||
-      role?.isdefault === 'true',
-  );
-  const isAdminUser =
-    UserSelect?.isAdmin === 1 ||
-    UserSelect?.isAdmin === true ||
-    String(UserSelect?.level || '').toLowerCase() === 'admin';
-  const isCompanyRestrictedLevel =
-    (isAdminUser && hasSelectedRoleOnPage) ||
-    (
-      UserSelect?.isAdmin !== 1 &&
-      UserSelect?.isAdmin !== true &&
-      ['user', 'hod', 'hr'].includes(
-        String(UserSelect?.level || '').toLowerCase(),
-      )
-    );
+  const resolvedIdCard = extractUserIdCard(UserSelect);
+  const isCompanyRestrictedLevel = getNavbarCompanyRestriction({
+    user: UserSelect,
+    rolesOnPage,
+  });
 
   // Data Fetches
   const { data: companyCode } = useGetCompanycodeQuery(
-    isCompanyRestrictedLevel ? { Idcard: UserSelect?.IDCARD } : undefined,
-    { skip: isCompanyRestrictedLevel && !UserSelect?.IDCARD },
+    isCompanyRestrictedLevel ? { Idcard: resolvedIdCard } : undefined,
+    { skip: isCompanyRestrictedLevel && !resolvedIdCard },
   );
   const { data: mobData, isSuccess } = useGetUserMobDataQuery({
     params: { Idcard: UserSelect?.IDCARD, GCOMPCODE: UserSelect?.GCOMPCODE },
@@ -210,33 +186,11 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
           ? { hod: UserSelect?.IDCARD, hr: UserSelect?.IDCARD }
           : { emp: UserSelect?.IDCARD },
     });
-  const storedAllocatedCompanies = (UserSelect?.Companies || [])
-    .filter(company => company?.companyCode)
-    .map(company => ({
-      id: company.companyCode,
-      value: company.companyCode,
-      COMPID: company.companyid,
-    }));
-  const allocatedCompanyList =
-    storedAllocatedCompanies.length > 0
-      ? storedAllocatedCompanies
-      : companyCode?.data || [];
-  const allocatedCompanyCodes = new Set(
-    allocatedCompanyList
-      .map(company =>
-        String(company?.value || '')
-          .trim()
-          .toUpperCase(),
-      )
-      .filter(Boolean),
-  );
-  const allCompanies = companyCode?.data || [];
-  const filteredCompanies = isCompanyRestrictedLevel
-    ? allCompanies.filter(company =>
-        allocatedCompanyCodes.has(normalizeCompanyCode(company?.value)),
-      )
-    : allCompanies;
-  const availableCompanies = removeDuplicateCompanies(filteredCompanies);
+  const availableCompanies = filterNavbarCompanies({
+    allCompanies: companyCode?.data,
+    storedCompanies: UserSelect?.Companies ?? UserSelect?.companies,
+    isRestricted: isCompanyRestrictedLevel,
+  });
 
   useEffect(() => {
     if (mobData?.data) {
@@ -369,13 +323,14 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
         normalizeCompanyCode(UserSelect?.GCOMPCODE)
       )
         return;
+      const matchedCompany = availableCompanies.find(
+        company =>
+          normalizeCompanyCode(company?.value) ===
+          normalizeCompanyCode(newCompanyCode),
+      );
       if (
         isCompanyRestrictedLevel &&
-        !availableCompanies.some(
-          company =>
-            normalizeCompanyCode(company?.value) ===
-            normalizeCompanyCode(newCompanyCode),
-        )
+        !matchedCompany
       ) {
         showMessage({
           message: 'Company Not Assigned',
@@ -402,7 +357,11 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
         const { GCOMPCODE: OLD, ...rest } = geo;
         await AsyncStorage.setItem(
           'userName',
-          JSON.stringify({ ...rest, GCOMPCODE: newCompanyCode }),
+          JSON.stringify({
+            ...rest,
+            GCOMPCODE: newCompanyCode,
+            COMPID: matchedCompany?.COMPID ?? rest.COMPID,
+          }),
         );
         RNRestart.restart();
       }

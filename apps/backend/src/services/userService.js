@@ -388,7 +388,7 @@ export async function getUserDetails(req, res) {
     const connection = await getConnection(res)
     try {
         if(ismul){
-            const sql =`SELECT D.MNNAME1 DeptName,A.FNAME,A.IDCARDNO EMPID,c.DESIGNATION,E.MOBNO
+            const sql =`SELECT D.MNNAME1 DeptName,A.FNAME,A.IDCARDNO EMPID,B.HREMPLOYMASTID,c.DESIGNATION,E.MOBNO
             FROM HREMPLOYMAST A
              JOIN HREMPLOYDETAILS B ON A.HREMPLOYMASTID=B.HREMPLOYMASTID
             JOIN GTDESIGNATIONMAST C ON C.GTDESIGNATIONMASTID=B.DESIGNATION
@@ -946,7 +946,7 @@ export async function getCompanyCode(req,res) {
     }
 
     const connection = await getConnection(res);
-    try {
+    try { 
         const sql =`SELECT A.COMPCODE "id",A.COMPCODE "value",A.GTCOMPMASTID COMPID FROM GTCOMPMAST A 
 WHERE A.PTRANSACTION = 'COMPANY' ORDER BY 1`
 

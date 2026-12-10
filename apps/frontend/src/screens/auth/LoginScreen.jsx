@@ -34,6 +34,7 @@ import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
 } from '../../utils/NewRelicLogger';
+import { resolveLoginCompanyAccess } from '../../utils/companyAccess';
 
 // Reusable components could go to src/components/common, but for Login completeness we ensure they are handled
 // You can extract these into `src/components/common` later
@@ -141,18 +142,24 @@ export default function LoginScreen() {
                 const filterdata = data?.data;
 
                 // ── Super Admin path ───────────────────────────────────────────
-                // A super-admin has isAdmin === 1 OR is the reserved 'admin' account.
-                // They have no company / employee ID — bypass company selection entirely.
-                const isSuperAdmin =
-                    filterdata?.isAdmin === 1 ||
-                    username.trim().toLowerCase() === 'admin';
+                // Bypass company selection only for admin accounts with no idCard.
+                // Any account with an idCard uses its assigned compcode flow.
+                const {
+                    idCard: resolvedIdCard,
+                    assignedCompanies: filterunique,
+                    isSuperAdmin,
+                } = resolveLoginCompanyAccess({
+                    userData: filterdata,
+                    username,
+                });
 
                 if (isSuperAdmin) {
+                    const adminIdCard = resolvedIdCard || 'ADMIN';
                     await AsyncStorage.setItem('userName', JSON.stringify({
                         userName:  username,
-                        Id:        filterdata?.idCard   ?? 'ADMIN',
-                        UserId:    filterdata?.idCard   ?? 'ADMIN',
-                        IDCARD:    filterdata?.idCard  ?? 'ADMIN',
+                        Id:        adminIdCard,
+                        UserId:    adminIdCard,
+                        IDCARD:    adminIdCard,
                         hod:       filterdata?.hod      ?? null,
                         approval:  filterdata?.approval ?? null,
                         hr:        filterdata?.hr       ?? null,
@@ -169,18 +176,8 @@ export default function LoginScreen() {
                 setUserRecord(filterdata);
                 setrolid(filterdata?.roleId);
                 sethr(filterdata?.hr);
-                setId(filterdata?.idCard);
+                setId(resolvedIdCard || filterdata?.idCard);
                 setHead(filterdata?.hod);
-                
-                const addComp = [];
-                const filterunique = (filterdata?.Companies || []).filter((d) => {
-                    const code = d?.companyCode || d?.companycode;
-                    if (code && !addComp.includes(code)) {
-                        addComp.push(code);
-                        return true;
-                    }
-                    return false;
-                });
 
                 if (filterunique && filterunique.length > 0) {
                     setGlobalData(filterunique);
