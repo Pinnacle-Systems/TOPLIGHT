@@ -41,7 +41,7 @@ export const formatPunchTime24 = (punchTime) => {
 };
 
 export const buildSelfAttendancePunchPayload = (user) => ({
-  empname: user?.EMPNAME || user?.userName, HREMPLOYMASTID : user?.HREMPLOYMASTID
+  empname: user?.EMPNAME || user?.userName, HREMPLOYMASTID : user?.HREMPLOYMASTID ,  level : user?.level , self : true
 });
 
 export const buildEmployeeAttendancePunchPayload = ({ idcard, compcode, empname, punchTime , currentUser }) => {
@@ -51,7 +51,9 @@ export const buildEmployeeAttendancePunchPayload = ({ idcard, compcode, empname,
     compcode,
     empname,
     HREMPLOYMASTID : null,
+     level : currentUser?.level,
     manual: true,
+    self : false,
     ...(formattedTime ? { atttime: formattedTime } : {}),
   };
 };

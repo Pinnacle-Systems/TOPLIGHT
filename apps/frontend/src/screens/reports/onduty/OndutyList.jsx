@@ -92,9 +92,7 @@ const ONDUTY_COLUMNS = [
     { key: 'userId', label: 'Emp ID', getValue: (item) => item?.userId || item?.idCard || '-' },
     { key: 'docdate', label: 'Date', getValue: (item) => item?.docdate ? moment(item.docdate).format('DD MMM YYYY') : '-' },
     { key: 'inLocation', label: 'In Location', getValue: (item) => item?.in_location || '-' },
-    { key: 'inAddress', label: 'In Address', getValue: (item) => item?.in_address || item?.inAddress || '-' },
     { key: 'outLocation', label: 'Out Location', getValue: (item) => item?.out_location || '-' },
-    { key: 'outAddress', label: 'Out Address', getValue: (item) => item?.out_address || item?.outAddress || '-' },
     { key: 'inTime', label: 'In Time', getValue: (item) => friendlyTime(item?.in_time) },
     { key: 'outTime', label: 'Out Time', getValue: (item) => friendlyTime(item?.out_time) },
     { key: 'status', label: 'Status', getValue: (item) => (item?.approvalStatus || 'PENDING').toUpperCase() },
@@ -132,8 +130,6 @@ const OndutyList = ({ navigation }) => {
   const [singleItemToExport, setSingleItemToExport] = useState(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportingType, setExportingType] = useState(null);
-  const {data:get_all_vechile,error:vehicleError}=useGet__VechileQuery({})
-
   const [dimensions, setDimensions] = useState(Dimensions.get('window'));
   const isLandscape = dimensions.width > dimensions.height;
 
@@ -143,7 +139,6 @@ const OndutyList = ({ navigation }) => {
   const { data, error: requestsError, isLoading, isFetching } = useGetHod_showable_dataQuery({
     params: My_onduty ? { id: reportUserId } : { hod: reportUserId }
   });
-  useRecordNewRelicQueryError('OndutyList.useGet__VechileQuery', vehicleError);
   useRecordNewRelicQueryError('OndutyList.useGetHod_showable_dataQuery', requestsError);
 
   // Derive available employees only from loaded onduty records (not all from DB query)
@@ -818,10 +813,10 @@ const OndutyList = ({ navigation }) => {
                   setPickerTarget('summary');
                   setshowPicker(true);
                 }} 
-                style={[styles.dateText, tailwind`bg-gray-200 p-2 ml-2 rounded-xl flex-row items-center`]}
+                style={[styles.dateText, tailwind` p-2 ml-2 rounded-xl flex-row items-center`]}
                 activeOpacity={0.7}
               >
-                <MaterialCommunityIcons name="calendar" size={16} color={theme.colors.brand} style={{ marginRight: 6 }} />
+                <MaterialCommunityIcons name="calendar" size={16} color={theme.colors.text} style={{ marginRight: 6 }} />
                 <Text style={{ fontSize: 15, fontWeight: '700', color: theme.colors.text }}>
                   {moment(filterDate || current_Date).format('DD MMM YYYY')}
                 </Text>
@@ -836,13 +831,9 @@ const OndutyList = ({ navigation }) => {
                   <View style={[styles.tableRow, styles.tableHeaderRow]}>
                     <Text style={[styles.tableHeaderCell, styles.columnIndex]}>#</Text>
                     <Text style={[styles.tableHeaderCell, styles.columnEmployee]}>Employee</Text>
-                    <Text style={[styles.tableHeaderCell, styles.columnVehicle]}>Vehicle No</Text>
                     <Text style={[styles.tableHeaderCell, styles.columnUnit]}>Visiting Unit</Text>
                     <Text style={[styles.tableHeaderCell, styles.columnTime]}>Time</Text>
                     <Text style={[styles.tableHeaderCell, styles.columnPurpose]}>Purpose</Text>
-                    <Text style={[styles.tableHeaderCell, styles.columnKm]}>Traveled KM</Text>
-                    <Text style={[styles.tableHeaderCell, styles.columnKm]}>Return Office KM</Text>
-                    <Text style={[styles.tableHeaderCell, styles.columnKm]}>Total KM</Text>
                   </View>
 
                   {/* Data Rows */}
@@ -857,22 +848,11 @@ const OndutyList = ({ navigation }) => {
                       >
                         <Text style={[styles.tableCell, styles.columnIndex]}>{index + 1}</Text>
                         <Text style={[styles.tableCell, styles.columnEmployee]}>{item.empname}</Text>
-                        <Text style={[styles.tableCell, styles.columnVehicle]}>{item.vechileno || '-'}</Text>
                         <Text style={[styles.tableCell, styles.columnUnit]}>{item.in_location || '-'}</Text>
                         <Text style={[styles.tableCell, styles.columnTime]}>
                           {friendlyTime(item.in_time)}
                         </Text>
                         <Text style={[styles.tableCell, styles.columnPurpose]}>{item.others || '-'}</Text>
-                        <Text style={[styles.tableCell, styles.columnKm]}>{item.start_km || '0'}</Text>
-                        <Text style={[styles.tableCell, styles.columnKm]}>
-                          {item?.to_onduty==1 ? "💼Onduty" : item.end_km || '0'}
-                        </Text>
-                        <Text style={[styles.tableCell, styles.columnKm]}>
-                          {item?.to_onduty == 1 ? '-' : 
-                            (item.start_km && item.end_km ? 
-                              (Math.max(0, Number(item.end_km) - Number(item.start_km))).toFixed(2) : 
-                              '0')}
-                        </Text>
                       </View>
                     ))
                   ) : (
@@ -898,6 +878,7 @@ const OndutyList = ({ navigation }) => {
       <FilterModel
         close={"direct"}
         modalVisible={more_model}
+        theme={theme}
         style={{ backgroundColor: getStatusColor(selected_item_status) }}
         setModalVisible={setmore_model}
         name="Onduty Details"
@@ -1515,6 +1496,7 @@ const createStyles = (theme) =>
     modalContentContainer: {
       width: '100%',
       paddingBottom: 20,
+       backgroundColor: theme.colors.background,
     },
     modalScrollView: {
       width: '100%',
@@ -1662,6 +1644,7 @@ const createStyles = (theme) =>
     dateText: {
       fontSize: 13,
       color: theme.colors.textSecondary,
+      backgroundColor:theme.colors.brand,
       marginTop: 2,
     },
     tableContainer: {

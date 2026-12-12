@@ -18,7 +18,7 @@ const appTabs = [
     // { key: "per_report", name: "per_report", list: true, default: false, list_name: "Permission Report" },
     { key: "onduty_report", name: "onduty_report", list: true, default: false, list_name: "Onduty Report" },
     { key: "ATTENDANCEREPORT", name: "ATTENDANCEREPORT", list: true, default: false, list_name: "Attendance Report" },
-//    { key: "masters", name: "masters", list: true, default: false, list_name: "Master" },
+    { key: "masters", name: "masters", list: true, default: false, list_name: "Master" },
     { key: "m_permission", name: "m_permission", list: true, default: false, list_name: "Permission Master" },
     // { key: "lentry", name: "lentry", list: true, default: false, list_name: "Leave Entry" },
  //   { key: "l_available", name: "l_available", list: true, default: false, list_name: "Leave Available" },

@@ -50,7 +50,7 @@ export default function UserCreationForm({ onClose, userDet }) {
     const [isEditing, setIsEditing] = useState(false);
     const [currentUserId, setCurrentUserId] = useState(null);
     const [searchQuery, setSearchQuery] = useState("");
-
+    var idCard = UserSelect?.IDCARD || UserSelect?.UserId || UserSelect?.Id
     const [createUser] = useCreateUserMutation();
     const { data: tableData, error: usersError, refetch: refetchUsers } = useGetUsersQuery();
     const [delete_row] = useDelete_CommonMutation();
@@ -60,8 +60,11 @@ export default function UserCreationForm({ onClose, userDet }) {
         feilds: "COMPCODE",
         where: selectedCompany
     });
-    const { data: companyCode, error: companyCodeError } = useGetCompanycodeQuery();
     const { data: employee, error: employeeError } = useGetEmployeeidsQuery();
+     const { data: companyCode, error: companyCodeError } = useGetCompanycodeQuery(
+        idCard ? { Idcard: idCard } : undefined,
+        { skip: !idCard },
+      );
 
     useRecordNewRelicQueryError('UserCreationForm.useGetUsersQuery', usersError);
     useRecordNewRelicQueryError('UserCreationForm.useGet_all_roleQuery', rolesError);
@@ -211,6 +214,8 @@ export default function UserCreationForm({ onClose, userDet }) {
                 }
             }
         }
+
+       
 
         const company_code = Array.isArray(selectedCompany)
             ? selectedCompany.map((data) => {
@@ -451,6 +456,11 @@ export default function UserCreationForm({ onClose, userDet }) {
         }
     };
 
+     const uniqueCompanies = useMemo(() => {
+  const list = companyCode?.data || [];
+  return Array.from(new Map(list.map((item) => [item.COMPID, item])).values());
+}, [companyCode?.data]);
+
     const filterRole = all_Role_names?.data?.filter((data) => data?.RoleOnPage?.length > 0) || [];
 
     // Filtered users for existing users table
@@ -535,7 +545,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                             placeholder="Choose a company"
                             multiple={true}
                             setSelected={setSelectedCompany}
-                            options={companyCode}
+                            options={{data:uniqueCompanies}}
                             zIndex={300}
                             style={styles.dropdown}
                         />
@@ -549,7 +559,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                             options={employee}
                             zIndex={200}
                             style={styles.dropdown}
-                        />
+                         />
                     </View>
 
                     {/* User Role and Level */}
@@ -582,7 +592,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                             style={styles.dropdown}
                         />
 
-                        {(selectLevel === "user" || selectLevel === "hod") && (
+                        {(selectLevel === "user" || selectLevel === "hod"  || selectLevel === "hr") && (
                             <Dropdown
                                 width="100%"
                                 selected={selectedHod}
@@ -595,7 +605,7 @@ export default function UserCreationForm({ onClose, userDet }) {
                             />
                         )}
 
-                        {(selectLevel === "user" || selectLevel === "hod") && (
+                        {(selectLevel === "user" || selectLevel === "hod" || selectLevel === "hr") && (
                             <Dropdown
                                 width="100%"
                                 selected={selectedHR}

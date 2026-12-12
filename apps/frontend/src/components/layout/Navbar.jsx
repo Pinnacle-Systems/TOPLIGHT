@@ -696,7 +696,7 @@ const createStyles = theme =>
       borderColor: theme.colors.surface,
     },
     badgeText: {
-      color: theme.colors.brandContrast,
+      color: theme.colors.surfaceSelected,
       ...theme.typography.overline,
       letterSpacing: 0,
     },

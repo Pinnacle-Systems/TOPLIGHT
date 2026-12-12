@@ -80,9 +80,12 @@ export async function getPermissionRequest(req, res) {
                 let conn = null;
                 try {
                     conn = await getConnection();
+                    const  isSuperiorsEmployees =  await prisma_Connector.user.findMany({ where : {OR : [{hod:requesterId , hr:requesterId}]} })
+                   const  subordinate = isSuperiorsEmployees?.map((employee) => employee.idCard)?.toString()
                     if (conn) {
                         const allAttItems = await fetchAttendanceApprovalItems(conn, {
                             COMPCODE,
+                            subordinate:subordinate,
                             includeAll: canViewCompanyOnduties || supervisorUser?.isAdmin,
                         });
                         if (sLevel === 'hr' || sLevel === 'admin' || supervisorUser?.isAdmin || !employees || employees.length === 0) {

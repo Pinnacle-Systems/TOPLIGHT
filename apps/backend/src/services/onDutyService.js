@@ -546,7 +546,7 @@ export async function requestOnduty(req, res) {
   let mysqlSaved = false;
 
   try {
-    const { category, create, docid, docCount, Isgo_onduty } = req.body || {};
+    const { category, create, docid, docCount, Isgo_onduty , level } = req.body || {};
 
     // 1. Validate
     if (!category || !create) {
@@ -565,7 +565,7 @@ export async function requestOnduty(req, res) {
     const hodVal = req.body.hod && String(req.body.hod).trim() !== '' && req.body.hod !== 'null' && req.body.hod !== '0' ? String(req.body.hod).trim() : null;
     const hrVal = req.body.hr && String(req.body.hr).trim() !== '' && req.body.hr !== 'null' && req.body.hr !== '0' ? String(req.body.hr).trim() : null;
 
-    if (approvalType === 'BOTH') {
+    if (approvalType === 'BOTH' && level !== 'admin') {
       if (!hodVal && !hrVal) {
         cleanupFile();
         return res.status(400).json({ status: 0, message: "Neither HOD nor HR is assigned to your profile in User Control. Dual approval requires both HOD and HR." });
@@ -578,13 +578,13 @@ export async function requestOnduty(req, res) {
         cleanupFile();
         return res.status(400).json({ status: 0, message: "Reporting HR is not assigned to your profile in User Control. Dual approval requires an HR." });
       }
-    } else if (approvalType === 'HR') {
+    } else if (approvalType === 'HR' && level !== 'admin') {
       if (!hrVal && !hodVal) {
         cleanupFile();
         return res.status(400).json({ status: 0, message: "Reporting HR is not assigned to your profile. Please contact your administrator to assign an HR in User Control before submitting." });
       }
     } else {
-      if (!hodVal) {
+      if (!hodVal && level !== 'admin') {
         cleanupFile();
         return res.status(400).json({ status: 0, message: "Reporting HOD is not assigned to your profile. Please contact your administrator to assign an HOD in User Control before submitting." });
       }
@@ -651,7 +651,7 @@ export async function requestOnduty(req, res) {
     const reserved = existing && existing.idCard === req.headers.idcard &&
       existing.compCode === COMPCODE && existing.create === 0 && existing.inOut === '';
     const next = reserved ? null : await getNextAtomicSequence(COMPCODE);
-    prismaRecord = await prisma_Connector.$transaction(async tx => {
+     prismaRecord = await prisma_Connector.$transaction(async tx => {
       const data = {
         ...prismaData, inOut: 'IN', compCode: COMPCODE,
         idCard: req.headers.idcard, create: 1, updatedAt: new Date(),
@@ -665,7 +665,7 @@ export async function requestOnduty(req, res) {
         update: { isLive: false, docId: null, compCode: COMPCODE, empName: record.empName },
       });
       return record;
-    });
+      });
     mysqlSaved = true;
 
     // Synchronize Oracle without rolling back an accepted MySQL transaction.
@@ -788,6 +788,7 @@ export async function addOnduty_master(req, res) {
 
 
 export async function send_location(req, res) {
+  
   console.log(req?.body);
 
   const data = req?.body
@@ -853,8 +854,9 @@ export async function send_location(req, res) {
 
   } catch (err) {
     logServiceError('OnDutyService:send_location', err, req);
+     console.error(err);
     return res.status(500).json({ status: 0, message: 'Failed to record location', error: err?.message });
-    console.error(err);
+   
 
 
   }
@@ -1436,6 +1438,8 @@ export async function requestOndutyOut(req, res) {
   const COMPCODE = String(req.headers?.compcode).toUpperCase();
   const Idcard = String(req?.headers?.idcard);
   const out_time = formatDateToOracle(new Date()).split(' ')[1];
+
+
 
   // OUT requires no location. Never query tracking history or copy the IN fix.
   const outLocationData = readOptionalOndutyOutLocation(reset) || {

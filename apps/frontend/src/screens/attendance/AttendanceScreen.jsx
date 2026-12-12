@@ -48,10 +48,7 @@ export default function AttendanceScreen() {
         String(user?.level || '').toUpperCase() === 'HOD' ||
         (normalizedUserId && normalizedUserId === String(user?.hod || '').trim().toUpperCase()) ||
         isAdmin;
-    const isHR =
-        String(user?.level || '').toUpperCase() === 'HR' ||
-        (normalizedUserId && normalizedUserId === String(user?.hr || '').trim().toUpperCase());
-    const canManageEmployees = isHOD || isHR || isAdmin;
+    const canManageEmployees = isHOD || isAdmin;
 
     const [activeTab, setActiveTab] = useState('SELF');
     const [isPunching, setIsPunching] = useState(false);
@@ -68,7 +65,9 @@ export default function AttendanceScreen() {
         error: statusError,
         refetch: refetchStatus,
     } =
-        useGetAttendanceStatusQuery();
+        useGetAttendanceStatusQuery({
+            level : user?.level , self :  (activeTab === 'SELF')
+        },{ skip : !user?.level });
     const {
         data: employeeAttendanceData,
         error: employeeAttendanceError,
@@ -77,7 +76,7 @@ export default function AttendanceScreen() {
         isLoading: employeesLoading,
         refetch: refetchEmployees,
     } = useGetEmployeeIdsWithAttQuery(
-        { hod: userIdcard, hr: userIdcard },
+        { hod: userIdcard, hr: userIdcard  , isAdmin: isAdmin},
         { skip: activeTab !== 'EMPLOYEE' || !canManageEmployees || !userIdcard },
     );
     const [punchIn] = usePunchInMutation();
@@ -194,7 +193,7 @@ export default function AttendanceScreen() {
                     >
                         <MaterialCommunityIcons name="clipboard-check-outline" size={20} color={theme.colors.brand} />
                     </TouchableOpacity>
-                )}
+                   )}
                 <TouchableOpacity style={styles.refreshBtn} onPress={refreshActiveTab} activeOpacity={0.7}>
                     <MaterialCommunityIcons name="refresh" size={20} color={theme.colors.brand} />
                 </TouchableOpacity>

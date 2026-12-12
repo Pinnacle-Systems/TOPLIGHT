@@ -23,6 +23,7 @@ import OndutyReport from '../screens/reports/onduty/OndutyReport';
 // import AttendanceReport from '../screens/reports/dailyAttendanceReport';
 import AttendanceReport from '../screens/reports/attendance/AttendanceReport';
 
+//Leave and permission Report Command out for feature purpose
 export const APP_ROUTES = [
     { key: 'HOME', name: 'HOME', component: HomeScreen, isDefault: true },
     { key: 'DashBoard', name: 'DashBoard', component: require('../screens/dashboard/indexDashBoard').default, isDefault: true },

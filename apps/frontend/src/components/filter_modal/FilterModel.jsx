@@ -18,9 +18,11 @@ const FilterModal = ({
   close,
   children,
   style,
+  theme
 }) => {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
+  const  styles = customStyles(theme)
 
   const modalWidth = isLandscape ? width * 0.7 : width * 0.9;
   const modalMaxHeight = height * 0.8;
@@ -37,7 +39,7 @@ const FilterModal = ({
         <View style={styles.modalBackground}>
           <View style={[styles.modalContainer, { width: modalWidth, maxHeight: modalMaxHeight }]}>
             <TouchableOpacity onPress={() => setModalVisible(false)} style={styles.closeButton}>
-              <EvilIcons name="close" size={28} color="black" />
+              <EvilIcons name="close" size={28} color={theme.colors.text} />
             </TouchableOpacity>
 
             <Text style={styles.modalTitle}>{name}</Text>
@@ -66,7 +68,7 @@ const FilterModal = ({
   );
 };
 
-const styles = StyleSheet.create({
+const customStyles = (theme) => StyleSheet.create({
   container: {
     flex: 1,
   },
@@ -74,17 +76,18 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+      backgroundColor:  theme.colors.scrim,
     paddingHorizontal: 10,
   },
   modalContainer: {
-    backgroundColor: '#fff',
+   backgroundColor:  theme.colors.background,
     borderRadius: 10,
     padding: 20,
     alignItems: 'center',
   },
   closeButton: {
     position: 'absolute',
+    color:theme.colors.brand,
     top: 10,
     right: 10,
     zIndex: 1,

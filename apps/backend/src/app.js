@@ -8,8 +8,8 @@ import {
   commonMast,
   misDashboard,
   user,
-  Leave,
-  Permission,
+  // Leave,
+  // Permission,
   Notification,
   Role,
   Onduty,
@@ -55,9 +55,9 @@ export function createApp() {
 
   // ── Domain API Routes ──────────────────────────────────────────────────────
   app.use('/users', user);
-  app.use('/leave', Leave);
-  app.use('/Permission', Permission);
-  app.use('/permission', Permission); // Case-insensitive alias
+  // app.use('/leave', Leave);
+  // app.use('/Permission', Permission);
+  // app.use('/permission', Permission); // Case-insensitive alias
   app.use('/onduty', Onduty);
   app.use('/attendance', attendance);
   app.use('/commonMast', commonMast);

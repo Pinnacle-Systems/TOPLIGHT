@@ -3,7 +3,7 @@ import { getConnection } from "../constants/dbConnection.js";
 import { convert12to24 } from "../utils/timeConverter24h.js";
 import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
-import { mapPermission, mapPermissionSingle, mapPermissionMaster, mapPermissionMasterList } from "../utils/responseMapper.js";
+import { mapPermission, mapPermissionMaster, mapPermissionMasterList } from "../utils/responseMapper.js";
 import { logServiceError } from "../utils/logger.js";
 
 

@@ -142,7 +142,7 @@ export function useOndutySubmit({
         const isHodMissing = (approvalType === 'HOD' || approvalType === 'BOTH') && (!hod || hod === 'null' || hod === '0');
         const isHrMissing = (approvalType === 'HR' || approvalType === 'BOTH') && (!hr || hr === 'null' || hr === '0');
 
-        if (approvalType === 'BOTH' && isHodMissing && isHrMissing) {
+        if (approvalType === 'BOTH' && isHodMissing && isHrMissing && UserSelect?.level !== "admin") {
             showMessage({
                 message: 'Reporting Authorities Not Assigned',
                 description: 'Your profile is configured for dual HOD and HR approval in User Control, but neither an HOD nor an HR is assigned. Please contact your administrator.',
@@ -151,7 +151,7 @@ export function useOndutySubmit({
             });
             return;
         }
-        if (isHodMissing) {
+        if (isHodMissing && UserSelect?.level !== "admin") {
             showMessage({
                 message: 'Reporting HOD Not Assigned',
                 description: approvalType === 'BOTH'
@@ -162,7 +162,7 @@ export function useOndutySubmit({
             });
             return;
         }
-        if (isHrMissing) {
+        if (isHrMissing && UserSelect?.level !== "admin") {
             showMessage({
                 message: 'Reporting HR Not Assigned',
                 description: approvalType === 'BOTH'
@@ -268,7 +268,7 @@ export function useOndutySubmit({
             formData.append('vechileno', hasKmEnabled ? (formState.vechileno || '') : '');
             formData.append('start_km', hasKmEnabled ? (formState.start_km || '0') : '0');
             formData.append('Svechilekm', hasKmEnabled ? (formState.start_km || '0') : '0');
-
+            formData.append("level", UserSelect?.level)
             formData.append('bunk', formState.bunk || '');
             formData.append('compCode', UserSelect?.GCOMPCODE || '');
             formData.append('inout', 'IN');
@@ -427,16 +427,27 @@ export function useOndutySubmit({
         if (isSubmittingRef.current) return;
         isSubmittingRef.current = true;
         setIsSubmitting(true);
+        const attempt = { controller: new AbortController(), stage: '', sent: false };
+        attemptRef.current = attempt;
+        const onStage = stage => {
+            attempt.stage = stage;
+            setSubmissionStage(stage);
+        };
         setSubmissionStage('Saving OnDuty OUT...');
         try {
             const targetDocId = overrideDocId || docId;
             const hasKmEnabled = Boolean(formState.isKmEntryEnabled);
+           let coords = await fetchFreshOndutyLocation({ signal: attempt.controller.signal, onStage });
 
             const response = await requestOndutyOut({
                 docid: targetDocId,
                 end_km: hasKmEnabled ? (endKm || formState.end_km || '0') : '0',
                 inout: 'OUT',
                 to_onduty: toOnduty,
+                out_latitude : coords?.latitude,
+                out_longtiude : coords?.longitude,
+                out_location : coords.address,
+                out_address : coords.address
             }).unwrap();
 
             if (response?.status === 1) {

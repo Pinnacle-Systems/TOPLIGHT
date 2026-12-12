@@ -1184,7 +1184,7 @@ export async function getEmployeeIdsWithAtt(req, res) {
             ATTTIME,
             ATTDATE
           FROM ${COMPCODE}ATT
-          WHERE IDCARD IN (${bindPlaceholders})
+          WHERE IDCARD IN (${bindPlaceholders})  AND IPADD IN('By HOD/Admin','Captured via Mobile')
             ${dateCondition}
           ORDER BY IDCARD, ATTDATE ASC, ATTTIME ASC
         `;
@@ -1257,6 +1257,7 @@ export async function getEmployeeIdsWithAtt(req, res) {
       };
     });
 
+    console.log("RETUNED DATA",data)
     return res.json({ status: 1, data });
 
   } catch (err) {

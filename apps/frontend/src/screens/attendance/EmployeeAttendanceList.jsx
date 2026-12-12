@@ -362,7 +362,7 @@ export default function EmployeeAttendanceList({
                 compcode,
                 empname,
                 punchTime,
-                currentUser
+                currentUser,
             });
             const result = type === 'IN'
                 ? await punchIn(payload).unwrap()

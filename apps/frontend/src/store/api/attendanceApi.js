@@ -18,7 +18,7 @@ const AttendanceApi = createApi({
 
         // GET /attendance/status — today's in/out times + status
         getAttendanceStatus: builder.query({
-            query: () => ({ url: '/status', method: 'GET' }),
+            query: (params) => ({ url: '/status', method: 'GET' ,params:params}),
             providesTags: ['Att_Status'],
         }),
 

@@ -91,6 +91,7 @@ export function readOptionalOndutyOutLocation(body) {
     .find(validLocationAddress);
   if (!address) return null;
   const fullAddress = address.trim();
+  
   return {
     outLatitude: String(latitude),
     outLongtiude: String(longitude),

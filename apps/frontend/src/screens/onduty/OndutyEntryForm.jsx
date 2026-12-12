@@ -122,6 +122,7 @@ export default function OndutyEntryForm({
                         searchPlaceholder="Search categories..."
                         listMode="SCROLLVIEW"
                         style={styles.dropdown}
+                        dropDownDirection={"TOP"}
                         dropDownContainerStyle={styles.dropdownContainer}
                         textStyle={styles.dropdownText}
                     />

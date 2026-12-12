@@ -5,6 +5,7 @@ import { prisma_Connector } from "../config/prismaConfig.js";
 import { logServiceError } from "../utils/logger.js";
 import { getAttendanceSourceMarker } from "./attendanceSourceMarker.js";
 import { resolvePunchTime } from "./attendancePunchTime.js";
+import digitValidator, { digitSlicer } from "../utils/digitValidator.js";
 
 async function resolvePunchTarget(req, res) {
   const requesterIdcard = String(req?.headers?.idcard || "").trim();
@@ -77,7 +78,11 @@ async function resolvePunchTarget(req, res) {
 // SHARED HELPER â€” get last punch row for today
 // Returns: { inout: 0|1, atttime, unqid } or null
 // ---------------------------------------------------------------------------
-async function getLastPunchToday(connection, COMPCODE, Idcard) {
+async function getLastPunchToday(connection, COMPCODE, Idcard , level , self ) {
+   if(level === "admin" && self ) {
+  Idcard =  digitValidator(Idcard , 11) ?  digitSlicer(Idcard) : 0
+   }
+  
   const result = await connection.execute(
     `SELECT INOUT, ATTTIME, UNQID
      FROM (
@@ -91,7 +96,7 @@ async function getLastPunchToday(connection, COMPCODE, Idcard) {
      WHERE ROWNUM = 1`,
     { COMPCODE, IDCARD: Idcard }
   );
-
+ console.log("LOG",result.rows)
   if (!result.rows?.length) return null;
 
   const [inout, atttime, unqid] = result.rows[0];
@@ -135,7 +140,7 @@ async function resolveAuthorizedPunchTime(req, target, lastPunch, actionType) {
   });
 }
 
-async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, atttime, empname, sourceMarker ,HREMPLOYMASTID}) {
+async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, atttime, empname, sourceMarker ,HREMPLOYMASTID , level , self }) {
   const UNQID = String(generateUniqueId_Number());
   const now = new Date();
   const istFormatted = formatDateToOracle(now) || "";
@@ -149,6 +154,13 @@ async function insertPunchRow(connection, { COMPCODE, Idcard, inout, pmno, attti
     + String(actualTime).substring(0, 8);
 
   const attDateTimeStr = `${yyyy}-${mm}-${dd}`;
+  
+  if(level === "admin" && self){
+   
+   Idcard =  digitValidator(Idcard , 11) ?  digitSlicer(Idcard) : 0
+  }
+
+
 
   const sql = `
     INSERT INTO ${COMPCODE}ATT (
@@ -195,10 +207,10 @@ left join  HRECONTACTDETAILS E on E.HREMPLOYMASTID=A.HREMPLOYMASTID
 WHERE A.IDCARDNO=:IDCARDNO and CM.COMPCODE=:COMPCODE
 `
             const result =await connection.execute(sql,{COMPCODE,IDCARDNO:Idcard})  
-       const resp = result?.rows[0]
+       const resp = result?.rows?.[0]
        
         return  {
-           HREMPLOYMASTID: resp[0]
+           HREMPLOYMASTID: resp?.[0]
           } 
 
 
@@ -207,7 +219,7 @@ WHERE A.IDCARDNO=:IDCARDNO and CM.COMPCODE=:COMPCODE
         }
     
     catch (err) {
-      logServiceError('UserService:getUserDetails', err, req);
+      logServiceError('UserService:getUserDetails', err, {Idcard  ,COMPCODE});
         console.log(err)
     }
     finally {
@@ -222,7 +234,7 @@ WHERE A.IDCARDNO=:IDCARDNO and CM.COMPCODE=:COMPCODE
 // Body    : { idcard, compcode, empname, manual? }
 // ---------------------------------------------------------------------------
 export async function punchIn(req, res) {
-  const { empname ,HREMPLOYMASTID } = req.body || {};
+  const { empname ,HREMPLOYMASTID ,level ,self } = req.body || {};
   let connection;
   let stage = "resolve-target";
   let targetTable = null;
@@ -242,11 +254,12 @@ export async function punchIn(req, res) {
 
 
      if(!HREMPLOYMASTID){
-     req.body.HREMPLOYMASTID   = await(await getUserDetails({Idcard:Idcard , COMPCODE:COMPCODE},res)).HREMPLOYMASTID
+     req.body.HREMPLOYMASTID   = await(await getUserDetails({Idcard:Idcard , COMPCODE:COMPCODE},res))?.HREMPLOYMASTID
     }
     // 1. Check last punch â€” must be INOUT=0 (OUT) or no row at all to allow IN
+
     stage = "read-last-punch";
-    const lastPunch = await getLastPunchToday(connection, COMPCODE, Idcard);
+    const lastPunch = await getLastPunchToday(connection, COMPCODE, Idcard , level , self);
 
 
     if (lastPunch && lastPunch.inout === 1) {
@@ -281,7 +294,9 @@ export async function punchIn(req, res) {
       atttime: inTime,
       empname,
       sourceMarker,
-      HREMPLOYMASTID
+      HREMPLOYMASTID : HREMPLOYMASTID || req.body.HREMPLOYMASTID,
+      level :level ,
+      self : self
     });
 
     if (!result?.rowsAffected || result.rowsAffected < 1) {
@@ -331,15 +346,21 @@ export async function punchOut(req, res) {
   try {
     const target = await resolvePunchTarget(req, res);
     if (!target) return;
-    const { COMPCODE, Idcard, isDelegatedPunch } = target;
+    const { COMPCODE, Idcard, isDelegatedPunch} = target;
+    const {HREMPLOYMASTID ,  level , self} = req.body
     const sourceMarker = getAttendanceSourceMarker({
       delegated: isDelegatedPunch,
       manual: req.body?.manual,
     });
     connection = await getConnection();
 
+
+     if(!HREMPLOYMASTID){
+     req.body.HREMPLOYMASTID   = await(await getUserDetails({Idcard:Idcard , COMPCODE:COMPCODE},res)).HREMPLOYMASTID
+    }
+
     // 1. Check last punch â€” must be INOUT=1 (IN) to allow OUT
-    const lastPunch = await getLastPunchToday(connection, COMPCODE, Idcard);
+    const lastPunch = await getLastPunchToday(connection, COMPCODE, Idcard ,level , self );
 
     if (!lastPunch) {
       return res.status(404).json({
@@ -376,6 +397,9 @@ export async function punchOut(req, res) {
       atttime: outTime,
       empname: req.body?.empname || lastPunch?.username || null,
       sourceMarker,
+      HREMPLOYMASTID : HREMPLOYMASTID || req.body.HREMPLOYMASTID,
+      self: self,
+      level : level
     });
 
     if (!result?.rowsAffected || result.rowsAffected < 1) {
@@ -417,12 +441,17 @@ export async function punchOut(req, res) {
 // ---------------------------------------------------------------------------
 export async function getAttendanceStatus(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
-  const Idcard = String(req?.headers?.idcard);
+  var Idcard = String(req?.headers?.idcard);
+  const level = req?.query.level 
+  const self  = req?.query?.self
 
   const connection = await getConnection();
 
   try {
     // Fetch all today's rows ordered oldestâ†’newest
+     if(level === "admin" && self){
+       Idcard =  digitValidator(Idcard , 11) ?  digitSlicer(Idcard) : 0
+        }
     const result = await connection.execute(
       `SELECT INOUT, ATTTIME
        FROM ${COMPCODE}ATT
@@ -642,10 +671,10 @@ function formatHumanDuration(totalSeconds) {
 
 
 // ---------------------------------------------------------------------------
-// GET ATTENDANCE APPROVAL LIST FROM PSSATT
+// GET ATTENDANCE APPROVAL LIST FROM ATT
 // ---------------------------------------------------------------------------
 export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subordinate, includeAll = false } = {}) {
-  const rowLimit = includeAll ? '' : 'WHERE ROWNUM <= 200';
+  const rowLimit = includeAll ? '' : 'WHERE ROWNUM <= 1000';
   const sql = `
     SELECT 
       TO_CHAR(ATTDATE, 'YYYY-MM-DD') AS ATTDATE_STR,
@@ -663,7 +692,7 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subord
       SELECT ATTDATE, ATTTIME, COMPCODE, IDCARD, INOUT, PMNO, UNQID, USERNAME, DTYPE, APPROVAL_STATUS
       FROM ${COMPCODE}ATT
       WHERE IDCARD IS NOT NULL
-        AND (APPROVAL_STATUS IS NULL OR LOWER(APPROVAL_STATUS) NOT IN ('approved', 'rejected')) AND IDCARD IN(${subordinate})
+        AND (APPROVAL_STATUS IS NULL OR LOWER(APPROVAL_STATUS) NOT IN ('approved', 'rejected')) ${subordinate ? `AND IDCARD IN(${subordinate}) ` : ''} AND IPADD IN('By HOD/Admin','Captured via Mobile')
       ORDER BY ATTDATE DESC, ATTTIME DESC
     )
     ${rowLimit}
