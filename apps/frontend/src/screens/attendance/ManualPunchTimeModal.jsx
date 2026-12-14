@@ -115,6 +115,9 @@ export default function ManualPunchTimeModal({
     const latestPunch = useMemo(() => getLatestEmployeePunchInfo(employee), [employee]);
 
     const validationError = useMemo(() => {
+        if (selectedTime.getTime() > Date.now()) {
+            return 'Punch time cannot be in the future.';
+        }
         if (!latestPunch?.atttime) return '';
         const minAllowedMinutes = parseTimeToMinutes(latestPunch.atttime);
         if (minAllowedMinutes == null) return '';
@@ -146,6 +149,11 @@ export default function ManualPunchTimeModal({
     const handleSetNow = () => {
         setSelectedTime(new Date());
         onClearError?.();
+    };
+
+    const handleConfirm = () => {
+        if (validationError || isSubmitting) return;
+        onConfirm?.(selectedTime);
     };
 
     const empName = employee?.empname || employee?.EMPNAME || 'Employee';
@@ -248,6 +256,7 @@ export default function ManualPunchTimeModal({
                                     mode="time"
                                     is24Hour={false}
                                     display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                                    maximumDate={new Date()}
                                     onChange={handleTimeChange}
                                 />
                             )}
@@ -280,7 +289,7 @@ export default function ManualPunchTimeModal({
                                         { backgroundColor: accentColor },
                                         (isSubmitting || Boolean(validationError)) && styles.btnDisabled,
                                     ]}
-                                    onPress={() => onConfirm?.(selectedTime)}
+                                    onPress={handleConfirm}
                                     disabled={isSubmitting || Boolean(validationError)}
                                     activeOpacity={0.85}
                                     accessibilityRole="button"

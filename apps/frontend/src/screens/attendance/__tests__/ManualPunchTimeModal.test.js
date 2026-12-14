@@ -174,4 +174,56 @@ describe('ManualPunchTimeModal', () => {
             });
         expect(confirmBtn.props.disabled).toBe(true);
     });
+
+    test('does not allow selecting a future punch time', () => {
+            const onConfirm = jest.fn();
+            let renderer;
+
+            TestRenderer.act(() => {
+                renderer = TestRenderer.create(
+                    React.createElement(ManualPunchTimeModal, {
+                        visible: true,
+                        employee: { idcard: '100003', empname: 'ARAVIND', lastInout: null },
+                        punchType: 'IN',
+                        onCancel: jest.fn(),
+                        onConfirm,
+                    }),
+                );
+            });
+
+            const selectorButton = renderer.root
+                .findAllByType('TouchableOpacity')
+                .find((b) => String(b.props.accessibilityLabel || '').startsWith('Select punch time'));
+
+            TestRenderer.act(() => {
+                selectorButton.props.onPress();
+            });
+
+            expect(lastPickerProps.maximumDate).toBeInstanceOf(Date);
+
+            TestRenderer.act(() => {
+                lastPickerProps.onChange({ type: 'set' }, new Date(2099, 11, 31, 23, 59, 0));
+            });
+
+            const texts = renderer.root
+                .findAllByType('Text')
+                .map((node) => (Array.isArray(node.props.children) ? node.props.children.join('') : node.props.children));
+            expect(texts).toContain('Punch time cannot be in the future.');
+
+            const confirmBtn = renderer.root
+                .findAllByType('TouchableOpacity')
+                .find((b) => {
+                    const textNode = b.findAllByType('Text')[0];
+                    const label = Array.isArray(textNode?.props?.children)
+                        ? textNode.props.children.join('')
+                        : textNode?.props?.children;
+                    return label === 'Confirm Punch In';
+                });
+
+            expect(confirmBtn.props.disabled).toBe(true);
+            TestRenderer.act(() => {
+                confirmBtn.props.onPress();
+            });
+            expect(onConfirm).not.toHaveBeenCalled();
+    });
 });
