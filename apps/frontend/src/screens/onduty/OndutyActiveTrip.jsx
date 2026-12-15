@@ -59,7 +59,7 @@ export default function OndutyActiveTrip({
 
                 <Text style={styles.heroTitle}>Active OnDuty Session</Text>
                 <Text style={styles.heroSubtitle}>
-                    Location is captured when OnDuty starts; continuous tracking is not required.
+                    Live GPS tracking runs while this OnDuty session is active.
                 </Text>
             </View>
 

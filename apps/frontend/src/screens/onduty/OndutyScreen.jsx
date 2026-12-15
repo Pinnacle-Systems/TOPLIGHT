@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
     View,
     Text,
@@ -40,6 +40,7 @@ import {
 
 // Custom Hooks
 import { useOndutySubmit } from './hooks/useOndutySubmit';
+import { useLocationTracker } from './hooks/useLocationTracker';
 
 // Components
 import OndutyActiveTrip from './OndutyActiveTrip';
@@ -97,6 +98,94 @@ export default function OndutyScreen() {
             console.log('[OnDuty getIn ERROR]', JSON.stringify(error_IN));
         }
     }, [error_IN]);
+
+    const trackingWarningShown = useRef(false);
+    const trackingSyncQueue = useRef(Promise.resolve());
+    const showTrackingWarning = useCallback(description => {
+        if (trackingWarningShown.current) return;
+        trackingWarningShown.current = true;
+        showMessage({
+            message: 'Live GPS unavailable',
+            description,
+            type: 'warning',
+            duration: 5000,
+        });
+    }, []);
+    const onLocationTrackingError = useCallback(error => {
+        console.warn('[OndutyScreen] Background GPS tracking error', {
+            code: error?.code || null,
+            message: error?.message || 'Unknown location error',
+        });
+        showTrackingWarning('OnDuty is active, but the device could not provide GPS updates. Check location permission and GPS settings.');
+    }, [showTrackingWarning]);
+    const { startTracking, stopTracking, hasActiveTracking } = useLocationTracker({
+        onError: onLocationTrackingError,
+    });
+
+    const activeTrackingDocId = data_IN?.data?.inout === 'IN'
+        ? String(data_IN.data.docid || data_IN.data.docId || '')
+        : '';
+    useEffect(() => {
+        if (loadingIn || error_IN) return undefined;
+
+        let cancelled = false;
+        const syncLocationTracking = async () => {
+            if (cancelled) return;
+
+            if (activeTrackingDocId) {
+                const userId = String(UserSelect?.UserId || '');
+                const compCode = String(UserSelect?.GCOMPCODE || '');
+                if (!userId || !compCode) {
+                    console.error('[OndutyScreen] Cannot start GPS tracking: employee or company ID is missing');
+                    showTrackingWarning('OnDuty is active, but GPS tracking could not start because account details are missing.');
+                    return;
+                }
+
+                trackingWarningShown.current = false;
+                const started = await startTracking(userId, activeTrackingDocId, compCode);
+                if (cancelled) return;
+                if (!started) {
+                    showTrackingWarning('OnDuty is active, but background GPS tracking could not start. Check location permission and GPS settings.');
+                }
+                return;
+            }
+
+            if (await hasActiveTracking()) {
+                if (cancelled) return;
+                const stopped = await stopTracking();
+                if (cancelled) return;
+                if (!stopped) {
+                    showTrackingWarning('OnDuty ended, but the background GPS service could not be stopped.');
+                }
+            }
+        };
+
+        trackingSyncQueue.current = trackingSyncQueue.current
+            .catch(error => {
+                recordNewRelicErrorEvent('OndutyScreen.syncLocationTracking.previous', error);
+            })
+            .then(syncLocationTracking)
+            .catch(error => {
+                recordNewRelicErrorEvent('OndutyScreen.syncLocationTracking', error);
+                console.error('[OndutyScreen] Could not sync background GPS tracking:', error?.message || error);
+                showTrackingWarning('The background GPS service could not be updated.');
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        activeTrackingDocId,
+        UserSelect?.UserId,
+        UserSelect?.GCOMPCODE,
+        loadingIn,
+        error_IN,
+        startTracking,
+        stopTracking,
+        hasActiveTracking,
+        showTrackingWarning,
+    ]);
+
     const { data: reachedData, error: reachedError, refetch: refetchReached } = useGet_reachedQuery();
     const { data: allReasons, error: reasonsError, refetch: refetchAllReasons } = useGet_all_Onduty_reasonQuery();
     const { data: allVehicles, error: vehiclesError } = useGet__VechileQuery(
@@ -144,23 +233,16 @@ export default function OndutyScreen() {
         if (approvalType === 'BOTH' && isHodMissing && isHrMissing) {
             return {
                 title: 'Reporting HOD and HR Not Assigned',
-                desc: 'Your profile is configured for dual HOD and HR approval in User Control, but neither an HOD nor an HR is assigned. Please ask your administrator to assign your reporting authorities.',
             };
         }
         if (isHodMissing) {
             return {
                 title: 'Reporting HOD Not Assigned',
-                desc: approvalType === 'BOTH'
-                    ? 'Your profile requires dual HOD and HR approval, but no reporting HOD is assigned. Please ask your administrator to assign an HOD in User Control.'
-                    : 'Your profile is configured for HOD approval, but no reporting HOD is assigned. OnDuty requests require an HOD for approval. Please ask your administrator to assign an HOD in User Control.',
             };
         }
         if (isHrMissing) {
             return {
                 title: 'Reporting HR Not Assigned',
-                desc: approvalType === 'BOTH'
-                    ? 'Your profile requires dual HOD and HR approval, but no reporting HR is assigned. Please ask your administrator to assign an HR in User Control.'
-                    : 'Your profile is configured for HR approval, but no reporting HR is assigned. OnDuty requests require an HR for approval. Please ask your administrator to assign an HR in User Control.',
             };
         }
         return null;
@@ -432,7 +514,6 @@ export default function OndutyScreen() {
                                 <MaterialCommunityIcons name="alert-circle-outline" size={22} color={theme.colors.warning} />
                                 <View style={styles.warningBannerTextGroup}>
                                     <Text style={styles.warningBannerTitle}>{authorityWarning.title}</Text>
-                                    <Text style={styles.warningBannerDesc}>{authorityWarning.desc}</Text>
                                 </View>
                             </View>
                         )}

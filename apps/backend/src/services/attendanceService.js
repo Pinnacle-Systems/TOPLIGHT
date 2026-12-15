@@ -48,7 +48,6 @@ async function resolvePunchTarget(req, res) {
       return null;
     }
 
-    console.log("Requester:", targetCompCode, requester);
 
     if (!requester.isAdmin) {
       const hasCompanyAccess = requester.companies.some(
@@ -820,7 +819,7 @@ export async function getAttendanceApprovalList(req, res) {
       requester?.isAdmin || String(requester?.level || '').toLowerCase() === 'admin'
     );
 
-    const  isSuperiorsEmployees =  await prisma_Connector.user.findMany({ where : {OR : [{hod:requesterId , hr:requesterId}]} })
+    const  isSuperiorsEmployees =  await prisma_Connector.user.findMany({ where : {hod:requesterId} })
     const  subordinate = isSuperiorsEmployees?.map((employee) => employee.idCard)?.toString()
     connection = await getConnection();
     if (!connection) return res.status(500).json({ status: 0, message: "Database connection failed", data: [] });
@@ -837,7 +836,7 @@ export async function getAttendanceApprovalList(req, res) {
 
 
 // ---------------------------------------------------------------------------
-// APPROVE / REJECT ATTENDANCE RECORD (UPDATE APPROVAL_STATUS IN PSSATT)
+// APPROVE / REJECT ATTENDANCE RECORD (UPDATE APPROVAL_STATUS IN ATT)
 // ---------------------------------------------------------------------------
 export async function requestAttendance_Approval(req, res) {
   let connection;

@@ -1028,8 +1028,8 @@ export async function getEmployeeIdsWithAtt(req, res) {
   try {
     const rawHod = req?.query?.hod;
     const rawHr  = req?.query?.hr;
-    const rawId  = req?.query?.idCard || req?.query?.Idcard;
-    const supervisorId = (rawHod || rawHr || rawId) ? String(rawHod || rawHr || rawId).trim() : null;
+//    const rawId  = req?.query?.idCard || req?.query?.Idcard;
+    const supervisorId = (rawHod ) ? String(rawHod).trim() : null;
      const COMPCODE = String(req?.headers?.compcode).toUpperCase();
 
     if (!supervisorId) {
@@ -1059,16 +1059,13 @@ export async function getEmployeeIdsWithAtt(req, res) {
       supervisorLevel = String(supervisorUser.level || '').toLowerCase();
     }
 
-    // 1. Get employee records under this HOD or HR from Prisma
+    // 1. Get employee records under this HOD  from Prisma
     let prismaIdget = await prisma_Connector?.user?.findMany({
       where: {
         OR: [
           { hod: supervisorCard },
           { hod: supervisorName },
           { hod: supervisorId },
-          { hr: supervisorCard },
-          { hr: supervisorName },
-          { hr: supervisorId },
         ],
       },
       include: {
@@ -1274,7 +1271,7 @@ export async function getEmployeeIdsWithAtt(req, res) {
 }
 
 
-// ├óΓÇ¥Γé¼├óΓÇ¥Γé¼ Helpers ├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼├óΓÇ¥Γé¼
+//  functions for attendance processing
 
 function timeToSeconds(timeStr) {
   if (!timeStr) return 0;

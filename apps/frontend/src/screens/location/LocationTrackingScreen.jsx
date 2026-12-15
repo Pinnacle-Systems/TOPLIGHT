@@ -17,7 +17,6 @@ import { useSelector } from 'react-redux';
 import { DateInput, Dropdown } from '../../components/reusable_components/Inputs';
 import {
     useGet_history_locationQuery,
-    useGet_live_locationQuery,
     useGet_tracking_usersQuery,
 } from '../../store/api/OndutyApi';
 import { useAppTheme } from '../../theme';
@@ -26,12 +25,14 @@ import {
     recordNewRelicErrorEvent,
     useRecordNewRelicQueryError,
 } from '../../utils/NewRelicLogger';
+import {
+    getLocationCaptureTimestamp,
+    getLocationStatus,
+    isValidLocationPoint,
+} from './locationTrackingUtils';
 
-const isValidPoint = point =>
-    Number.isFinite(Number(point?.latitude)) &&
-    Number.isFinite(Number(point?.longitude)) &&
-    Math.abs(Number(point.latitude)) <= 90 &&
-    Math.abs(Number(point.longitude)) <= 180;
+const isValidPoint = isValidLocationPoint;
+const SOCKET_LOCATION_WAIT_MS = 15 * 1000;
 
 const pointTimestamp = point => point?.timestamp || point?.timeStamp || point?.createdAt;
 const pointLocation = point => point?.address || point?.locationName || point?.location || null;
@@ -217,58 +218,105 @@ export default function LocationTrackingScreen() {
     const selectedStaff = displayedStaff.find(person => String(person.UserId || person.userId || person.idCard) === selectedUserId)
         || staff.find(person => String(person.UserId || person.userId || person.idCard) === selectedUserId);
 
-    const isSelectedLive = Boolean(selectedStaff?.isLive);
     const [socketPoint, setSocketPoint] = useState(null);
+    const [socketConnected, setSocketConnected] = useState(Boolean(socket.connected));
+    const [socketWaitExpired, setSocketWaitExpired] = useState(false);
 
     // Reset socket point on employee or mode switch
     useEffect(() => {
         setSocketPoint(null);
+        setSocketWaitExpired(false);
     }, [selectedUserId, mode]);
+
+    useEffect(() => {
+        if (mode !== 'live' || !selectedUserId || !socketConnected || socketPoint) return;
+
+        const timer = setTimeout(() => {
+            console.warn('[LocationTracking] No valid Socket.IO GPS update received within the wait period');
+            setSocketWaitExpired(true);
+        }, SOCKET_LOCATION_WAIT_MS);
+
+        return () => clearTimeout(timer);
+    }, [mode, selectedUserId, socketConnected, socketPoint]);
 
     // Real-time WebSocket movement listener
     useEffect(() => {
         if (mode !== 'live' || !selectedUserId) return;
 
-        const onLiveUpdate = (data) => {
-            if (!data) return;
-            const updateUserId = String(data.userId || data.UserId || data.idCard || '');
-            if (updateUserId === String(selectedUserId) && isValidPoint(data)) {
-                const liveAddr = data.address || data.locationName || null;
-                setSocketPoint({
-                    ...data,
-                    latitude: Number(data.latitude),
-                    longitude: Number(data.longitude),
-                    address: liveAddr,
-                    locationName: liveAddr,
-                    isLive: true,
-                    timestamp: data.timeStamp || data.timestamp || Date.now(),
-                    timeStamp: data.timeStamp || data.timestamp || Date.now(),
+        const handleLiveUpdate = (data, channel) => {
+            const updateUserId = String(data?.userId || data?.UserId || data?.idCard || '');
+            const userMatches = updateUserId === String(selectedUserId);
+            const coordinatesValid = isValidPoint(data);
+            const hasCaptureTimestamp = Boolean(data?.timeStamp || data?.timestamp || data?.createdAt);
+
+            console.log('[LocationTracking] Socket location update received', {
+                channel,
+                payloadPresent: Boolean(data),
+                userMatches,
+                coordinatesValid,
+                hasCaptureTimestamp,
+            });
+
+            if (!userMatches || !coordinatesValid) {
+                console.warn('[LocationTracking] Ignoring socket location update', {
+                    reason: !data ? 'empty_payload' : (!userMatches ? 'employee_mismatch' : 'invalid_coordinates'),
                 });
+                return;
             }
+
+            const liveAddr = data.address || data.locationName || null;
+            const capturedAt = data.timeStamp || data.timestamp || data.createdAt || null;
+            setSocketPoint({
+                ...data,
+                latitude: Number(data.latitude),
+                longitude: Number(data.longitude),
+                address: liveAddr,
+                locationName: liveAddr,
+                isLive: true,
+                timestamp: capturedAt,
+                timeStamp: capturedAt,
+            });
         };
 
-        socket.on('location_update', onLiveUpdate);
-        socket.on(`location_update:${selectedUserId}`, onLiveUpdate);
+        const onBroadcastLocationUpdate = data => handleLiveUpdate(data, 'broadcast');
+        const onEmployeeLocationUpdate = data => handleLiveUpdate(data, 'employee');
+        const onSocketConnect = () => {
+            setSocketConnected(true);
+            setSocketWaitExpired(false);
+            console.log('[LocationTracking] Socket connected');
+        };
+        const onSocketDisconnect = reason => {
+            setSocketConnected(false);
+            setSocketWaitExpired(false);
+            console.warn('[LocationTracking] Socket disconnected', { reason });
+        };
+        const onSocketConnectError = error => {
+            setSocketConnected(false);
+            setSocketWaitExpired(false);
+            console.error(
+                '[LocationTracking] Socket connection error',
+                error?.message || 'Unknown connection error',
+            );
+        };
+
+        setSocketConnected(Boolean(socket.connected));
+        console.log('[LocationTracking] Socket listeners attached', { connected: socket.connected });
+        socket.on('connect', onSocketConnect);
+        socket.on('disconnect', onSocketDisconnect);
+        socket.on('connect_error', onSocketConnectError);
+        socket.on('location_update', onBroadcastLocationUpdate);
+        socket.on(`location_update:${selectedUserId}`, onEmployeeLocationUpdate);
 
         return () => {
-            socket.off('location_update', onLiveUpdate);
-            socket.off(`location_update:${selectedUserId}`, onLiveUpdate);
+            socket.off('connect', onSocketConnect);
+            socket.off('disconnect', onSocketDisconnect);
+            socket.off('connect_error', onSocketConnectError);
+            socket.off('location_update', onBroadcastLocationUpdate);
+            socket.off(`location_update:${selectedUserId}`, onEmployeeLocationUpdate);
         };
     }, [mode, selectedUserId]);
 
-    const {
-        data: liveResponse,
-        error: liveQueryError,
-        isLoading: liveLoading,
-        isFetching: liveFetching,
-        isError: liveError,
-        refetch: refreshLive,
-    } = useGet_live_locationQuery(
-        { userId: selectedUserId },
-        { skip: mode !== 'live' || !selectedUserId || !isSelectedLive, pollingInterval: 10000 },
-    );
-    useRecordNewRelicQueryError('LocationTrackingScreen.useGet_live_locationQuery', liveQueryError);
-    const livePoint = socketPoint || (Array.isArray(liveResponse) ? liveResponse.find(isValidPoint) : null);
+    const livePoint = socketPoint;
 
     const historyDate = moment(date).format('YYYY-MM-DD');
     const {
@@ -322,15 +370,7 @@ export default function LocationTrackingScreen() {
             recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.staff', error);
         }
 
-        if (mode === 'live' && selectedUserId && isSelectedLive) {
-            try {
-                if (!liveLoading && typeof refreshLive === 'function') {
-                    refreshLive();
-                }
-            } catch (error) {
-                recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.live', error);
-            }
-        } else if (mode === 'history' && selectedUserId) {
+        if (mode === 'history' && selectedUserId) {
             try {
                 if (!historyLoading && typeof refreshHistory === 'function') {
                     refreshHistory();
@@ -339,7 +379,7 @@ export default function LocationTrackingScreen() {
                 recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.history', error);
             }
         }
-    }, [mode, selectedUserId, isSelectedLive, staffLoading, liveLoading, historyLoading, refetch, refreshLive, refreshHistory]);
+    }, [mode, selectedUserId, staffLoading, historyLoading, refetch, refreshHistory]);
 
     useEffect(() => {
         if (displayedStaff.length > 0) {
@@ -364,11 +404,8 @@ export default function LocationTrackingScreen() {
     }, [selectedUserId, availableDates, mode, trips.length, date]);
 
     const mapPoints = livePoint ? [livePoint] : [];
-    const isFetching = liveFetching;
-    const isLoading = liveLoading;
-    const hasError = liveError;
-    const lastUpdate = livePoint?.createdAt || livePoint?.timestamp;
-    const liveAgeMinutes = lastUpdate ? moment().diff(moment(lastUpdate), 'minutes') : null;
+    const lastUpdate = getLocationCaptureTimestamp(livePoint);
+    const locationStatus = getLocationStatus(livePoint);
 
     const openMapApp = async () => {
         const point = mapPoints[mapPoints.length - 1];
@@ -688,33 +725,19 @@ export default function LocationTrackingScreen() {
                         </View>
                         {livePoint && (
                             <View style={styles.livePill}>
-                                <View style={styles.statusDotActive} />
-                                <Text style={styles.livePillText}>{socketPoint ? 'LIVE • REALTIME' : 'LIVE'}</Text>
+                                <View style={[
+                                    styles.statusDotActive,
+                                    locationStatus !== 'live' && styles.statusDotMuted,
+                                ]} />
+                                <Text style={styles.livePillText}>
+                                    {locationStatus === 'live' ? 'LIVE' : 'LAST RECORDED'}
+                                </Text>
                             </View>
                         )}
                     </View>
 
                     <View style={styles.mapFrame}>
-                        {isLoading && !mapPoints.length ? (
-                            <View style={styles.mapPlaceholder}>
-                                <ActivityIndicator size="large" color={theme.colors.brand} />
-                                <Text style={styles.placeholderText}>
-                                    Finding the latest location…
-                                </Text>
-                            </View>
-                        ) : hasError ? (
-                            <View style={styles.mapPlaceholder}>
-                                <MaterialCommunityIcons name="alert-circle-outline" size={38} color={theme.colors.danger} />
-                                <Text style={styles.placeholderTitle}>Could not load location data</Text>
-                                <Text style={styles.placeholderText}>Check your connection and try again.</Text>
-                                <TouchableOpacity
-                                    onPress={handleRefresh}
-                                    style={styles.retryButton}
-                                >
-                                    <Text style={styles.retryText}>Retry</Text>
-                                </TouchableOpacity>
-                            </View>
-                        ) : mapPoints.length ? (
+                        {mapPoints.length ? (
                             <>
                                 <WebView
                                     key={`live-${selectedUserId}-${mapPoints.length}-${livePoint?.timestamp || ''}`}
@@ -764,6 +787,18 @@ export default function LocationTrackingScreen() {
                                     </TouchableOpacity>
                                 )}
                             </View>
+                        ) : !socketWaitExpired ? (
+                            <View style={styles.mapPlaceholder}>
+                                <ActivityIndicator size="large" color={theme.colors.brand} />
+                                <Text style={styles.placeholderTitle}>
+                                    {socketConnected ? 'Waiting for GPS location…' : 'Connecting to location service…'}
+                                </Text>
+                                <Text style={styles.placeholderText}>
+                                    {socketConnected
+                                        ? 'Checking for a GPS update from this employee.'
+                                        : 'Waiting for a Socket.IO connection before checking for GPS updates.'}
+                                </Text>
+                            </View>
                         ) : (
                             <View style={styles.mapPlaceholder}>
                                 <MaterialCommunityIcons
@@ -772,16 +807,11 @@ export default function LocationTrackingScreen() {
                                     color={theme.colors.textMuted}
                                 />
                                 <Text style={styles.placeholderTitle}>
-                                    Waiting for GPS location…
+                                    Location unavailable
                                 </Text>
                                 <Text style={styles.placeholderText}>
-                                    Live tracking is active. Waiting for initial coordinates from device.
+                                    GPS location was not received for this employee.
                                 </Text>
-                            </View>
-                        )}
-                        {isFetching && !!mapPoints.length && (
-                            <View style={styles.refreshingBadge}>
-                                <ActivityIndicator size="small" color={theme.colors.brand} />
                             </View>
                         )}
                     </View>
@@ -792,19 +822,26 @@ export default function LocationTrackingScreen() {
                                 <View style={styles.statCell}>
                                     <MaterialCommunityIcons name="clock-outline" size={16} color={theme.colors.textMuted} />
                                     <Text style={styles.statText}>
-                                        {lastUpdate ? `Recorded ${moment(lastUpdate).calendar()} (${moment(lastUpdate).fromNow()})` : 'Update time unavailable'}
+                                        {lastUpdate
+                                            ? `Captured ${moment(lastUpdate).format('DD MMM YYYY, hh:mm:ss A')} (${moment(lastUpdate).fromNow()})`
+                                            : 'Capture time unavailable'}
                                     </Text>
                                 </View>
-                                {liveAgeMinutes !== null && liveAgeMinutes > 15 && (
-                                    <Text style={styles.staleNote}>Off-duty / Stationary</Text>
-                                )}
+                                <Text style={styles.staleNote}>
+                                    {locationStatus === 'live' ? 'LIVE GPS' : 'LAST RECORDED'}
+                                </Text>
                             </View>
-                            {Boolean(livePoint.address || livePoint.locationName) && (
+                            {livePoint.address || livePoint.locationName ? (
                                 <View style={styles.locationRow}>
                                     <MaterialCommunityIcons name="map-marker-radius" size={15} color={theme.colors.brand} />
                                     <Text style={styles.locationText} numberOfLines={2}>
                                         {livePoint.address || livePoint.locationName}
                                     </Text>
+                                </View>
+                            ) : (
+                                <View style={styles.locationRow}>
+                                    <MaterialCommunityIcons name="map-marker-off" size={15} color={theme.colors.textMuted} />
+                                    <Text style={styles.locationText}>Location unavailable</Text>
                                 </View>
                             )}
                         </View>

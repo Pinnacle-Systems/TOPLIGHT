@@ -108,6 +108,7 @@ export default function AttendanceReport({ navigation }) {
       isFetching, 
       refetch 
     } = useGetMisDashboardOrdersInHandMonthWiseQuery({ params: { date: serializedDate } });
+    
     useRecordNewRelicQueryError('DailyAttendanceReport.useGetMisDashboardOrdersInHandMonthWiseQuery', reportError);
     
     const rawTableData = data?.data || [];

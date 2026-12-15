@@ -847,7 +847,7 @@ const OndutyList = ({ navigation }) => {
                         ]}
                       >
                         <Text style={[styles.tableCell, styles.columnIndex]}>{index + 1}</Text>
-                        <Text style={[styles.tableCell, styles.columnEmployee]}>{item.empname}</Text>
+                        <Text style={[styles.tableCell, styles.columnEmployee]}>{item.empname}{`${item.idCard ? ` (${item.idCard})` : ''}`}</Text>
                         <Text style={[styles.tableCell, styles.columnUnit]}>{item.in_location || '-'}</Text>
                         <Text style={[styles.tableCell, styles.columnTime]}>
                           {friendlyTime(item.in_time)}

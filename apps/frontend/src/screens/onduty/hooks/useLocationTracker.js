@@ -87,9 +87,13 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
      * @param {string} userId
      * @param {string} docId
      * @param {string} compCode
+     * @returns {Promise<boolean>} Whether the tracking service started.
      */
     const startTracking = useCallback(async (userId, docId, compCode) => {
-        if (!LocationTracker || Platform.OS !== 'android') return;
+        if (!LocationTracker || Platform.OS !== 'android') {
+            console.warn('[LocationTracker] Background GPS tracking is unavailable on this platform');
+            return false;
+        }
         try {
             await LocationTracker.startService();
             await LocationTracker.updateTrackingConfig({
@@ -104,10 +108,12 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
                 COMPCODE: compCode,
                 apiUrl: LOCATION_CONFIG.apiUrl,
             });
-            console.log('[LocationTracker] Tracking started for docId:', docId);
+            console.log('[LocationTracker] Tracking service started');
+            return true;
         } catch (e) {
             recordNewRelicErrorEvent('useLocationTracker.startTracking', e);
-            console.error('[LocationTracker] startTracking error:', e);
+            console.error('[LocationTracker] startTracking error:', e?.message || e);
+            return false;
         }
     }, []);
 
@@ -115,14 +121,16 @@ export function useLocationTracker({ autoRestartOnMount = false, onLocationUpdat
      * Stop GPS updates and stop the foreground service.
      */
     const stopTracking = useCallback(async () => {
-        if (!LocationTracker || Platform.OS !== 'android') return;
+        if (!LocationTracker || Platform.OS !== 'android') return false;
         try {
             await LocationTracker.stopTracking();
             await LocationTracker.stopService();
             console.log('[LocationTracker] Tracking stopped');
+            return true;
         } catch (e) {
             recordNewRelicErrorEvent('useLocationTracker.stopTracking', e);
-            console.error('[LocationTracker] stopTracking error:', e);
+            console.error('[LocationTracker] stopTracking error:', e?.message || e);
+            return false;
         }
     }, []);
 

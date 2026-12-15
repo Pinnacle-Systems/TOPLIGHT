@@ -58,7 +58,7 @@ export async function getPermissionRequest(req, res) {
             // 4. Attendance requests from PSSATT
             let mappedAttendance = [];
             try {
-                const supervisorId = String(hod || hr || '').trim();
+                const supervisorId = String(hod).trim();
                 const supervisorUser = await prisma_Connector?.user?.findFirst({
                     where: { OR: [{ idCard: supervisorId }, { userName: supervisorId }] },
                     select: { idCard: true, userName: true, level: true, isAdmin: true, companies: { select: { companyCode: true } } },
@@ -71,7 +71,6 @@ export async function getPermissionRequest(req, res) {
                     where: {
                         OR: [
                             { hod: sCard }, { hod: sName }, { hod: supervisorId },
-                            { hr: sCard }, { hr: sName }, { hr: supervisorId },
                         ],
                     },
                     select: { idCard: true, userName: true, email: true },
@@ -80,7 +79,7 @@ export async function getPermissionRequest(req, res) {
                 let conn = null;
                 try {
                     conn = await getConnection();
-                    const  isSuperiorsEmployees =  await prisma_Connector.user.findMany({ where : {OR : [{hod:requesterId , hr:requesterId}]} })
+                    const  isSuperiorsEmployees =  await prisma_Connector.user.findMany({ where : {hod:requesterId } })
                    const  subordinate = isSuperiorsEmployees?.map((employee) => employee.idCard)?.toString()
                     if (conn) {
                         const allAttItems = await fetchAttendanceApprovalItems(conn, {
@@ -88,7 +87,7 @@ export async function getPermissionRequest(req, res) {
                             subordinate:subordinate,
                             includeAll: canViewCompanyOnduties || supervisorUser?.isAdmin,
                         });
-                        if (sLevel === 'hr' || sLevel === 'admin' || supervisorUser?.isAdmin || !employees || employees.length === 0) {
+                        if ( sLevel === 'admin' || supervisorUser?.isAdmin || !employees || employees.length === 0) {
                             mappedAttendance = allAttItems;
                         } else {
                             const empCardSet = new Set(employees.map(e => String(e.idCard || '').trim()));
