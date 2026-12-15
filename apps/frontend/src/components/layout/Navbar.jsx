@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -204,9 +204,18 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
       setNotificationCount(0);
       return;
     }
+    const seen = new Set();
     const filteredCount = notifiData.data.filter(item => {
-      const grp = String(item?.group || '').toLowerCase();
-      return allowedGroups.includes(grp);
+      let group = String(item?.group || '').toLowerCase();
+      if (group === 'att') group = 'attendance';
+      if (!allowedGroups.includes(group)) return false;
+
+      const docId = String(item?.docid || item?.docId || item?.id || '').trim();
+      if (!docId) return true;
+      const dedupeKey = `${group}:${docId}`;
+      if (seen.has(dedupeKey)) return false;
+      seen.add(dedupeKey);
+      return true;
     }).length;
     setNotificationCount(filteredCount);
   }, [notifiData?.data, allowedGroups]);
@@ -229,16 +238,17 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
   }, [notificationCount]);
 
   // Socket Notifications
-  const Get_Notification_handler = (data, groupType) => {
+  const Get_Notification_handler = useCallback((data, groupType) => {
     const itemGroup = String(
       groupType || data?.data?.group || '',
     ).toLowerCase();
+    const normalizedGroup = itemGroup === 'att' ? 'attendance' : itemGroup;
     // If user doesn't have RoleOnPage access to this group, ignore it completely
-    if (allowedGroups.length === 0 || !allowedGroups.includes(itemGroup)) {
+    if (allowedGroups.length === 0 || !allowedGroups.includes(normalizedGroup)) {
       return;
     }
-    setNotificationCount(c => c + 1);
     setLiveNotifi(data);
+    refetchNotifications();
     const sender =
       data?.data?.userdata?.username ||
       data?.data?.userdata?.userName ||
@@ -274,7 +284,7 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
       },
       duration: 5000,
     });
-  };
+  }, [allowedGroups, refetchNotifications, theme]);
 
   useEffect(() => {
     if (!UserSelect?.UserId || !socket?.connected) return;
@@ -312,7 +322,7 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
         ...Object.entries(approvalEvents),
       ].forEach(([event, handler]) => socket.off(event, handler));
     };
-  }, [UserSelect, socket?.connected, allowedGroups]);
+  }, [UserSelect, allowedGroups, Get_Notification_handler]);
 
   // Global Company Switcher
   const handleCompanySwitch = async newCompanyCode => {

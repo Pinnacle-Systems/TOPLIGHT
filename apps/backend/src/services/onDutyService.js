@@ -9,7 +9,13 @@ import { compressedFilePaths, jsonFilePaths } from "../utils/paths.js";
 import { mapOnduty, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
 import { logServiceError } from "../utils/logger.js";
 import { submitOndutyOracleWrite } from "./ondutyOracleSync.js";
-import { validateOndutyInLocation, readOptionalOndutyOutLocation, validStoredCoordinatePair, ONDUTY_LOCATION_ERROR } from "./ondutyLocationValidation.js";
+import {
+  validateOndutyInLocation,
+  validateOndutyOutLocation,
+  readOptionalOndutyOutLocation,
+  validStoredCoordinatePair,
+  ONDUTY_LOCATION_ERROR,
+} from "./ondutyLocationValidation.js";
 
 import { promises as fsp } from 'fs';
 import fetch from "node-fetch";
@@ -568,11 +574,11 @@ export async function requestOnduty(req, res) {
     if (approvalType === 'BOTH' && level !== 'admin') {
       if (!hodVal && !hrVal) {
         cleanupFile();
-        return res.status(400).json({ status: 0, message: "Neither HOD nor HR is assigned to your profile in User Control. Dual approval requires both HOD and HR." });
+        return res.status(400).json({ status: 0, message: "Reporting HOD Not Assigned" });
       }
       if (!hodVal) {
         cleanupFile();
-        return res.status(400).json({ status: 0, message: "Reporting HOD is not assigned to your profile in User Control. Dual approval requires an HOD." });
+        return res.status(400).json({ status: 0, message: "Reporting HOD Not Assigned" });
       }
       if (!hrVal) {
         cleanupFile();
@@ -586,7 +592,7 @@ export async function requestOnduty(req, res) {
     } else {
       if (!hodVal && level !== 'admin') {
         cleanupFile();
-        return res.status(400).json({ status: 0, message: "Reporting HOD is not assigned to your profile. Please contact your administrator to assign an HOD in User Control before submitting." });
+        return res.status(400).json({ status: 0, message: "Reporting HOD Not Assigned" });
       }
     }
 
@@ -659,6 +665,18 @@ export async function requestOnduty(req, res) {
       const record = reserved
         ? await tx.onduty.update({ where: { id: existing.id }, data })
         : await tx.onduty.create({ data: { ...data, docId: next.docId, createdAt: new Date() } });
+      await tx.location.create({
+        data: {
+          latitude: Number(location.inLatitude),
+          longitude: Number(location.inLongtiude),
+          timeStamp: BigInt(Number(req.body.location_timestamp)),
+          accuracy: Number(req.body.location_accuracy),
+          compCode: COMPCODE,
+          userId: record.idCard,
+          docId: record.docId,
+          address: location.inAddress,
+        },
+      });
       await tx.trackers.upsert({
         where: { userId: record.idCard },
         create: { userId: record.idCard, isLive: false, compCode: COMPCODE, empName: record.empName },
@@ -800,8 +818,19 @@ export async function send_location(req, res) {
       return res.status(400).json({ status: 0, message: 'Invalid latitude or longitude' });
     }
 
-    const rawTime = data.timeStamp || data.timestamp || Date.now();
-    const timeStampVal = typeof rawTime === 'bigint' ? rawTime : BigInt(Math.floor(Number(rawTime) || Date.now()));
+    const rawTime = data.timeStamp ?? data.timestamp;
+    const isNumericTimestamp = typeof rawTime === 'number' || typeof rawTime === 'bigint' ||
+      (typeof rawTime === 'string' && /^\d+$/.test(rawTime.trim()));
+    const numericTime = isNumericTimestamp
+      ? Number(rawTime)
+      : (typeof rawTime === 'string' ? Date.parse(rawTime) : NaN);
+    const timestampNum = Number.isSafeInteger(numericTime) && numericTime > 0 && numericTime < 100000000000
+      ? numericTime * 1000
+      : numericTime;
+    if (!Number.isSafeInteger(timestampNum) || timestampNum <= 0) {
+      return res.status(400).json({ status: 0, message: 'A valid GPS capture timestamp is required.' });
+    }
+    const timeStampVal = BigInt(timestampNum);
 
     // Convert coordinates to address for separate address column
     const resolvedAddress = (data.address && !data.address.includes('Unknown'))
@@ -963,7 +992,7 @@ async function getPermittedTrackingUsers(access) {
   return access.allowedUsers.map(user => {
     const tracker = trackersByUser.get(user.idCard);
     const activeDocId = activeDocByUser.get(user.idCard);
-    const isLive = Boolean(activeDocId);
+    const isLive = activeDocByUser.has(user.idCard);
     return {
       ...(tracker || {}),
       userId: user.idCard,
@@ -1038,35 +1067,27 @@ export async function get_live_location(req, res) {
     if (currentDocId) {
       latestLocation = await prisma_Connector.location.findFirst({
         where: { compCode: access.COMPCODE, userId: userId, docId: currentDocId },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { timeStamp: 'desc' },
       });
     }
 
-    const hasStoredLocation = Boolean(
-      latestLocation &&
-      latestLocation.docId === currentDocId &&
-      validStoredCoordinatePair(latestLocation.latitude, latestLocation.longitude)
-    );
-    const locationSource = hasStoredLocation
-      ? latestLocation
-      : {
-          id: activeOnduty.id,
-          userId: activeOnduty.idCard,
-          compCode: activeOnduty.compCode,
-          latitude: activeOnduty.inLatitude,
-          longitude: activeOnduty.inLongtiude,
-          docId: activeOnduty.docId,
-          address: activeOnduty.inAddress || activeOnduty.inLocation,
-          createdAt: activeOnduty.createdAt,
-          timeStamp: activeOnduty.createdAt?.getTime?.(),
-        };
-
-    // No periodic tracking is required. If no stored point exists, use the
-    // coordinates captured when the active OnDuty session was punched in.
-    if (!validStoredCoordinatePair(locationSource.latitude, locationSource.longitude)) return res.json([]);
+    if (
+      !latestLocation ||
+      latestLocation.docId !== currentDocId ||
+      !validStoredCoordinatePair(latestLocation.latitude, latestLocation.longitude)
+    ) {
+      return res.json([]);
+    }
+    const locationSource = latestLocation;
 
     const numLat = Number(locationSource.latitude);
     const numLon = Number(locationSource.longitude);
+    const storedTimestamp = Number(locationSource.timeStamp);
+    const timestampNum = Number.isSafeInteger(storedTimestamp) &&
+      storedTimestamp > 0 && storedTimestamp < 100000000000
+      ? storedTimestamp * 1000
+      : storedTimestamp;
+    if (!Number.isSafeInteger(timestampNum) || timestampNum <= 0) return res.json([]);
 
     // Ensure live location always provides a human-readable converted address
     let liveAddress = locationSource.address || locationSource.locationName || locationSource.location || null;
@@ -1074,7 +1095,7 @@ export async function get_live_location(req, res) {
       const resolved = await getAddressFromCoords(numLat, numLon);
       if (resolved && !resolved.startsWith('Near ')) {
         liveAddress = resolved;
-        if (hasStoredLocation && typeof latestLocation.id === 'number') {
+        if (typeof latestLocation.id === 'number') {
           prisma_Connector.location.update({
             where: { id: latestLocation.id },
             data: { address: resolved },
@@ -1082,10 +1103,6 @@ export async function get_live_location(req, res) {
         }
       }
     }
-
-    const timestampNum = locationSource.timeStamp != null
-      ? Number(locationSource.timeStamp)
-      : (locationSource.timestamp != null ? Number(locationSource.timestamp) : new Date(locationSource.createdAt).getTime());
 
     return res.json([{
       id: locationSource.id,
@@ -1439,19 +1456,17 @@ export async function requestOndutyOut(req, res) {
   const Idcard = String(req?.headers?.idcard);
   const out_time = formatDateToOracle(new Date()).split(' ')[1];
 
-
-
-  // OUT requires no location. Never query tracking history or copy the IN fix.
-  const outLocationData = readOptionalOndutyOutLocation(reset) || {
-    outLatitude: null,
-    outLongtiude: null,
-    outAddress: null,
-    outLocation: null,
-  };
-
   let savedResult = null;
 
   try {
+    const outLocationData = validateOndutyOutLocation(reset);
+    if (!outLocationData) {
+      return res.status(400).json({
+        status: 0,
+        message: 'Valid latitude and longitude are required to check out.',
+      });
+    }
+
     // 1. Validate
     if (!docid) {
       return res.status(400).json({ status: 0, message: 'docid is required.' });

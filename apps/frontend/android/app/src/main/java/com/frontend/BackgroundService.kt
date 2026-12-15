@@ -1,12 +1,16 @@
 package com.frontend
 
+import android.Manifest
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.Location
+import android.location.LocationManager
 import android.os.*
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import android.app.NotificationManager
 import androidx.work.*
@@ -36,6 +40,13 @@ class BackgroundService : Service() {
         private const val NOTIFICATION_ID = 101
         private const val WAKE_LOCK_TAG = "com.frontend::BackgroundServiceWakelock"
         private const val HEARTBEAT_INTERVAL = 30 * 60 * 1000L // 30 minutes
+        private const val LOCATION_RETRY_BASE_MS = 5000L
+        private const val LOCATION_RETRY_MAX_MS = 60000L
+        private const val LOCATION_REQUEST_TIMEOUT_MS = 15000L
+        private const val LOCATION_WATCHDOG_INTERVAL_MS = 10000L
+        private const val LOCATION_STALE_TIMEOUT_MS = 30000L
+        private const val MAX_LOCATION_AGE_MS = 120000L
+        private const val MAX_FUTURE_LOCATION_SKEW_MS = 10000L
         private const val TAG = "BackgroundService"
 
         // Default values loaded from BuildConfig (which reads .env at build time)
@@ -68,6 +79,14 @@ class BackgroundService : Service() {
     private var fusedLocationClient: FusedLocationProviderClient? = null
     private var locationCallback: LocationCallback? = null
     private var locationRequest: LocationRequest? = null
+    private var locationRequestPending = false
+    private var locationRequestGeneration = 0
+    private var locationRetryAttempt = 0
+    private var locationRetryRunnable: Runnable? = null
+    private var locationRequestTimeoutRunnable: Runnable? = null
+    private var locationWatchdogRunnable: Runnable? = null
+    private var lastLocationElapsedRealtimeMs = 0L
+    private var trackingStartedWhileForeground = false
     private val okHttpClient = OkHttpClient()
 
     data class TrackingConfig(
@@ -108,6 +127,7 @@ class BackgroundService : Service() {
             Log.d(TAG, "Foreground service started")
         } catch (e: Exception) {
             Log.e(TAG, "Foreground service start failed", e)
+            sendErrorToJS("SERVICE_ERROR", e.message ?: "Foreground GPS service could not start")
             stopSelf()
         }
     }
@@ -176,11 +196,157 @@ class BackgroundService : Service() {
             .notify(NOTIFICATION_ID, notification)
     }
 
+    private fun hasForegroundLocationPermission(): Boolean {
+        val fineGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fineGranted || coarseGranted
+    }
+
+    private fun hasBackgroundLocationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isDeviceLocationEnabled(): Boolean {
+        val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                manager.isLocationEnabled
+            } else {
+                manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                    manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read device location settings", e)
+            false
+        }
+    }
+
+    private fun hasActiveTrackingConfig(): Boolean {
+        val prefs = getSharedPreferences(SHARED_PREFS_NAME, Context.MODE_PRIVATE)
+        return !prefs.getString("docId", null).isNullOrEmpty() &&
+            !prefs.getString("userId", null).isNullOrEmpty()
+    }
+
+    private fun cancelLocationRetry() {
+        locationRetryRunnable?.let { handler?.removeCallbacks(it) }
+        locationRetryRunnable = null
+    }
+
+    private fun cancelLocationWatchdog() {
+        locationWatchdogRunnable?.let { handler?.removeCallbacks(it) }
+        locationWatchdogRunnable = null
+    }
+
+    private fun cancelLocationRequestTimeout() {
+        locationRequestTimeoutRunnable?.let { handler?.removeCallbacks(it) }
+        locationRequestTimeoutRunnable = null
+    }
+
+    private fun scheduleLocationRetry() {
+        if (!hasActiveTrackingConfig() || locationRetryRunnable != null) return
+
+        val multiplier = 1L shl locationRetryAttempt.coerceAtMost(4)
+        val delayMs = (LOCATION_RETRY_BASE_MS * multiplier).coerceAtMost(LOCATION_RETRY_MAX_MS)
+        locationRetryAttempt = (locationRetryAttempt + 1).coerceAtMost(5)
+        val serviceHandler = handler ?: Handler(Looper.getMainLooper()).also { handler = it }
+        val retry = Runnable {
+            locationRetryRunnable = null
+            if (!hasActiveTrackingConfig()) return@Runnable
+            clearLocationRequest()
+            startLocationUpdates()
+        }
+        locationRetryRunnable = retry
+        serviceHandler.postDelayed(retry, delayMs)
+    }
+
+    private fun reportLocationFailure(code: String, message: String) {
+        sendErrorToJS(code, message)
+        scheduleLocationRetry()
+    }
+
+    private fun scheduleLocationWatchdog() {
+        cancelLocationWatchdog()
+        val generation = locationRequestGeneration
+        val serviceHandler = handler ?: Handler(Looper.getMainLooper()).also { handler = it }
+        val watchdog = Runnable {
+            locationWatchdogRunnable = null
+            if (generation != locationRequestGeneration || !isTrackingEnabled) return@Runnable
+
+            val elapsed = SystemClock.elapsedRealtime() - lastLocationElapsedRealtimeMs
+            if (elapsed >= LOCATION_STALE_TIMEOUT_MS) {
+                reportLocationFailure("LOCATION_TIMEOUT", "No fresh GPS update was received")
+            } else {
+                scheduleLocationWatchdog()
+            }
+        }
+        locationWatchdogRunnable = watchdog
+        serviceHandler.postDelayed(watchdog, LOCATION_WATCHDOG_INTERVAL_MS)
+    }
+
+    private fun isFreshLocation(location: Location): Boolean {
+        if (!location.latitude.isFinite() || !location.longitude.isFinite() ||
+            location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0 ||
+            !location.hasAccuracy() || !location.accuracy.isFinite() ||
+            location.accuracy < 0f || location.time <= 0L) return false
+        val age = System.currentTimeMillis() - location.time
+        return age >= -MAX_FUTURE_LOCATION_SKEW_MS && age <= MAX_LOCATION_AGE_MS
+    }
+
+    private fun clearLocationRequest() {
+        locationRequestGeneration += 1
+        locationRequestPending = false
+        isTrackingEnabled = false
+        cancelLocationRequestTimeout()
+        cancelLocationWatchdog()
+        val callback = locationCallback
+        locationCallback = null
+        if (callback != null) {
+            fusedLocationClient?.removeLocationUpdates(callback)
+                ?.addOnFailureListener { error ->
+                    Log.w(TAG, "Could not remove stale location callback", error)
+                }
+        }
+    }
+
     private fun startLocationUpdates() {
-        if (isTrackingEnabled) return
+        if (isTrackingEnabled || locationRequestPending || !hasActiveTrackingConfig()) return
+
+        if (isAppInForeground()) trackingStartedWhileForeground = true
+        if (!hasForegroundLocationPermission()) {
+            reportLocationFailure(
+                "LOCATION_PERMISSION_REQUIRED",
+                "Foreground location permission is not granted"
+            )
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            !trackingStartedWhileForeground &&
+            !isAppInForeground() &&
+            !hasBackgroundLocationPermission()
+        ) {
+            reportLocationFailure(
+                "BACKGROUND_LOCATION_PERMISSION_REQUIRED",
+                "Background location permission is required to resume tracking while the app is closed"
+            )
+            return
+        }
+        if (!isDeviceLocationEnabled()) {
+            reportLocationFailure("LOCATION_DISABLED", "Enable device location services to resume tracking")
+            return
+        }
 
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        
+
         locationRequest = LocationRequest.create().apply {
             interval = trackingConfig.interval
             fastestInterval = trackingConfig.fastestInterval
@@ -189,54 +355,121 @@ class BackgroundService : Service() {
             smallestDisplacement = trackingConfig.minUpdateDistance
         }
 
+        val generation = ++locationRequestGeneration
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(locationResult: LocationResult) {
                 super.onLocationResult(locationResult)
-                locationResult.lastLocation?.let { location ->
-                    Log.d(TAG, "New location: ${location.latitude}, ${location.longitude}")
-                    sendLocationToApi(location)
-                    sendLocationToJS(location)
+                if (generation != locationRequestGeneration) return
+                val location = locationResult.locations.lastOrNull(::isFreshLocation)
+                if (location == null) {
+                    reportLocationFailure("LOCATION_TIMEOUT", "No fresh GPS update was received")
+                    return
                 }
+                locationRequestPending = false
+                cancelLocationRequestTimeout()
+                isTrackingEnabled = true
+                lastLocationElapsedRealtimeMs = SystemClock.elapsedRealtime()
+                locationRetryAttempt = 0
+                cancelLocationRetry()
+                updateNotification()
+                scheduleLocationWatchdog()
+                Log.d(TAG, "New location: ${location.latitude}, ${location.longitude}")
+                sendLocationToApi(location)
+                sendLocationToJS(location)
             }
 
             override fun onLocationAvailability(availability: LocationAvailability) {
                 super.onLocationAvailability(availability)
+                if (generation != locationRequestGeneration) return
                 if (!availability.isLocationAvailable) {
-                    Log.w(TAG, "Location not available")
-                    sendErrorToJS("LOCATION_UNAVAILABLE", "Location services not available")
+                    if (!hasForegroundLocationPermission()) {
+                        reportLocationFailure(
+                            "LOCATION_PERMISSION_REQUIRED",
+                            "Foreground location permission is not granted"
+                        )
+                    } else if (!isDeviceLocationEnabled()) {
+                        reportLocationFailure("LOCATION_DISABLED", "Enable device location services to resume tracking")
+                    } else {
+                        Log.w(TAG, "Location not available")
+                        val fixAge = if (lastLocationElapsedRealtimeMs > 0L) {
+                            SystemClock.elapsedRealtime() - lastLocationElapsedRealtimeMs
+                        } else {
+                            Long.MAX_VALUE
+                        }
+                        if (isTrackingEnabled && fixAge >= LOCATION_STALE_TIMEOUT_MS) {
+                            reportLocationFailure("LOCATION_UNAVAILABLE", "Location services are temporarily unavailable")
+                        } else {
+                            scheduleLocationRetry()
+                        }
+                    }
                 }
             }
         }
 
         try {
+            locationRequestPending = true
+            val serviceHandler = handler ?: Handler(Looper.getMainLooper()).also { handler = it }
+            val requestTimeout = Runnable {
+                locationRequestTimeoutRunnable = null
+                if (generation == locationRequestGeneration && locationRequestPending) {
+                    locationRequestPending = false
+                    reportLocationFailure("LOCATION_TIMEOUT", "Location request timed out")
+                }
+            }
+            locationRequestTimeoutRunnable = requestTimeout
+            serviceHandler.postDelayed(requestTimeout, LOCATION_REQUEST_TIMEOUT_MS)
             fusedLocationClient?.requestLocationUpdates(
                 locationRequest!!,
                 locationCallback!!,
                 Looper.getMainLooper()
-            )
-            isTrackingEnabled = true
-            Log.d(TAG, "Location updates started")
-            updateNotification()
+            )?.addOnSuccessListener {
+                if (generation != locationRequestGeneration) return@addOnSuccessListener
+                locationRequestPending = false
+                cancelLocationRequestTimeout()
+                isTrackingEnabled = true
+                lastLocationElapsedRealtimeMs = SystemClock.elapsedRealtime()
+                Log.d(TAG, "Location updates started")
+                updateNotification()
+                scheduleLocationWatchdog()
+            }?.addOnFailureListener { error ->
+                if (generation != locationRequestGeneration) return@addOnFailureListener
+                locationRequestPending = false
+                cancelLocationRequestTimeout()
+                isTrackingEnabled = false
+                val permissionDenied = error is SecurityException
+                Log.e(TAG, "Failed to register location updates", error)
+                reportLocationFailure(
+                    if (permissionDenied) "LOCATION_PERMISSION_REQUIRED" else "LOCATION_ERROR",
+                    error.message ?: "Failed to register location updates"
+                )
+            }
         } catch (e: SecurityException) {
+            locationRequestPending = false
+            cancelLocationRequestTimeout()
+            isTrackingEnabled = false
             Log.e(TAG, "Location permission not granted", e)
-            sendErrorToJS("LOCATION_PERMISSION_REQUIRED", "Location permission not granted")
+            reportLocationFailure("LOCATION_PERMISSION_REQUIRED", "Location permission not granted")
         } catch (e: Exception) {
+            locationRequestPending = false
+            cancelLocationRequestTimeout()
+            isTrackingEnabled = false
             Log.e(TAG, "Failed to start location updates", e)
-            sendErrorToJS("LOCATION_ERROR", e.message ?: "Unknown error")
+            reportLocationFailure("LOCATION_ERROR", e.message ?: "Unknown error")
         }
     }
 
-    private fun stopLocationUpdates() {
-        if (!isTrackingEnabled) return
-        val prefs = getSharedPreferences(SHARED_PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().remove("docId").remove("COMPCODE").remove("apiUrl").apply()
-
-        locationCallback?.let {
-            fusedLocationClient?.removeLocationUpdates(it)
-            isTrackingEnabled = false
-            Log.d(TAG, "Location updates stopped")
-            updateNotification()
+    private fun stopLocationUpdates(clearTrackingConfig: Boolean = true) {
+        cancelLocationRetry()
+        cancelLocationWatchdog()
+        clearLocationRequest()
+        locationRetryAttempt = 0
+        if (clearTrackingConfig) {
+            val prefs = getSharedPreferences(SHARED_PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().remove("docId").remove("COMPCODE").remove("apiUrl").remove("userId").apply()
+            trackingStartedWhileForeground = false
         }
+        Log.d(TAG, "Location updates stopped")
+        updateNotification()
     }
 
     private fun getHumanReadableAddress(lat: Double, lon: Double): String? {
@@ -284,8 +517,8 @@ class BackgroundService : Service() {
                 put("address", address)
                 put("locationName", address)
             }
-            put("timestamp", System.currentTimeMillis())
-            put("timeStamp", System.currentTimeMillis())
+            put("timestamp", location.time)
+            put("timeStamp", location.time)
             put("accuracy", location.accuracy)
             put("speed", location.speed)
             put("bearing", location.bearing)
@@ -353,12 +586,15 @@ class BackgroundService : Service() {
         Log.d(TAG, "onStartCommand with action: ${intent?.action}")
         when (intent?.action) {
             ACTION_START -> {
+                trackingStartedWhileForeground = trackingStartedWhileForeground || isAppInForeground()
                 startHeartbeat()
                 schedulePeriodicRestart()
                 scheduleAlarmManagerRestart()
+                if (hasActiveTrackingConfig()) startLocationUpdates()
             }
             ACTION_STOP -> stopSelf()
             ACTION_START_TRACKING -> {
+                trackingStartedWhileForeground = trackingStartedWhileForeground || isAppInForeground()
                 val intentApiUrl = intent?.getStringExtra("apiUrl")
                 if (!intentApiUrl.isNullOrEmpty()) {
                     trackingConfig = trackingConfig.copy(apiUrl = intentApiUrl)
@@ -374,12 +610,16 @@ class BackgroundService : Service() {
                     priority = intent?.getIntExtra("priority", LocationRequest.PRIORITY_HIGH_ACCURACY) ?: LocationRequest.PRIORITY_HIGH_ACCURACY,
                     apiUrl = intentApiUrl
                 )
-                if (isTrackingEnabled) {
-                    stopLocationUpdates()
+                if (hasActiveTrackingConfig()) {
+                    stopLocationUpdates(clearTrackingConfig = false)
                     startLocationUpdates()
                 } else {
                     updateNotification()
                 }
+            }
+            null -> {
+                trackingStartedWhileForeground = isAppInForeground()
+                if (hasActiveTrackingConfig()) startLocationUpdates()
             }
         }
         return START_STICKY
@@ -472,7 +712,7 @@ class BackgroundService : Service() {
                 it.release()
             }
         }
-        stopLocationUpdates()
+        stopLocationUpdates(clearTrackingConfig = false)
         Log.d(TAG, "Resources cleaned up")
     }
 }

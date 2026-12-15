@@ -6,6 +6,7 @@ import {
     ScrollView,
     ActivityIndicator,
     TouchableOpacity,
+    AppState,
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigation } from '@react-navigation/native';
@@ -41,6 +42,7 @@ import {
 // Custom Hooks
 import { useOndutySubmit } from './hooks/useOndutySubmit';
 import { useLocationTracker } from './hooks/useLocationTracker';
+import { isFreshOndutyLocationUpdate } from './utils/ondutyCoordinates';
 
 // Components
 import OndutyActiveTrip from './OndutyActiveTrip';
@@ -84,6 +86,8 @@ export default function OndutyScreen() {
     const [uploadProgress, setUploadProgress] = useState(0);
     const [submissionStage, setSubmissionStage] = useState('');
     const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+    const [trackingSyncTrigger, setTrackingSyncTrigger] = useState(0);
+    const [trackingWarning, setTrackingWarning] = useState(null);
 
     // Queries
     const {
@@ -99,26 +103,52 @@ export default function OndutyScreen() {
         }
     }, [error_IN]);
 
-    const trackingWarningShown = useRef(false);
+    const trackingWarningShown = useRef(null);
     const trackingSyncQueue = useRef(Promise.resolve());
-    const showTrackingWarning = useCallback(description => {
-        if (trackingWarningShown.current) return;
-        trackingWarningShown.current = true;
-        showMessage({
-            message: 'Live GPS unavailable',
-            description,
-            type: 'warning',
-            duration: 5000,
-        });
+    const clearTrackingWarning = useCallback(() => {
+        const hasTrackingWarning = trackingWarningShown.current !== null;
+        trackingWarningShown.current = null;
+        if (hasTrackingWarning) setTrackingWarning(null);
+    }, []);
+    const showTrackingWarning = useCallback((description, message = 'Live GPS unavailable') => {
+        const warningKey = `${message}:${description}`;
+        if (trackingWarningShown.current === warningKey) return;
+        trackingWarningShown.current = warningKey;
+        setTrackingWarning({ message, description });
     }, []);
     const onLocationTrackingError = useCallback(error => {
         console.warn('[OndutyScreen] Background GPS tracking error', {
             code: error?.code || null,
             message: error?.message || 'Unknown location error',
         });
-        showTrackingWarning('OnDuty is active, but the device could not provide GPS updates. Check location permission and GPS settings.');
+        const code = String(error?.code || '').toUpperCase();
+        if (code === 'API_ERROR') return;
+        if (code === 'BACKGROUND_LOCATION_PERMISSION_REQUIRED') {
+            showTrackingWarning(
+                'Allow background location access in app settings so OnDuty can resume tracking after the app is closed.',
+                'Background location permission required',
+            );
+        } else if (code.includes('PERMISSION')) {
+            showTrackingWarning(
+                'Allow location access for OnDuty tracking. If access is blocked, enable it in app settings.',
+                'Location permission required',
+            );
+        } else if (code === 'LOCATION_DISABLED' || code === 'GPS_DISABLED') {
+            showTrackingWarning(
+                'Turn on device location services. OnDuty will resume tracking automatically.',
+                'Location services disabled',
+            );
+        } else {
+            showTrackingWarning(
+                'OnDuty is active, but a fresh GPS update is unavailable. Tracking will retry automatically.',
+            );
+        }
     }, [showTrackingWarning]);
+    const onLocationUpdate = useCallback(location => {
+        if (isFreshOndutyLocationUpdate(location)) clearTrackingWarning();
+    }, [clearTrackingWarning]);
     const { startTracking, stopTracking, hasActiveTracking } = useLocationTracker({
+        onLocationUpdate,
         onError: onLocationTrackingError,
     });
 
@@ -137,15 +167,20 @@ export default function OndutyScreen() {
                 const compCode = String(UserSelect?.GCOMPCODE || '');
                 if (!userId || !compCode) {
                     console.error('[OndutyScreen] Cannot start GPS tracking: employee or company ID is missing');
-                    showTrackingWarning('OnDuty is active, but GPS tracking could not start because account details are missing.');
+                    showTrackingWarning(
+                        'OnDuty remains active, but GPS tracking cannot start because account details are missing.',
+                        'Tracking setup unavailable',
+                    );
                     return;
                 }
 
-                trackingWarningShown.current = false;
                 const started = await startTracking(userId, activeTrackingDocId, compCode);
                 if (cancelled) return;
                 if (!started) {
-                    showTrackingWarning('OnDuty is active, but background GPS tracking could not start. Check location permission and GPS settings.');
+                    showTrackingWarning(
+                        'OnDuty remains active, but the background GPS service could not start. Tracking will retry when available.',
+                        'Background GPS tracking unavailable',
+                    );
                 }
                 return;
             }
@@ -155,8 +190,15 @@ export default function OndutyScreen() {
                 const stopped = await stopTracking();
                 if (cancelled) return;
                 if (!stopped) {
-                    showTrackingWarning('OnDuty ended, but the background GPS service could not be stopped.');
+                    showTrackingWarning(
+                        'OnDuty ended, but the background GPS service could not be stopped.',
+                        'Background tracking cleanup issue',
+                    );
+                } else {
+                    clearTrackingWarning();
                 }
+            } else {
+                clearTrackingWarning();
             }
         };
 
@@ -168,7 +210,10 @@ export default function OndutyScreen() {
             .catch(error => {
                 recordNewRelicErrorEvent('OndutyScreen.syncLocationTracking', error);
                 console.error('[OndutyScreen] Could not sync background GPS tracking:', error?.message || error);
-                showTrackingWarning('The background GPS service could not be updated.');
+                showTrackingWarning(
+                    'OnDuty remains active, but the background GPS service could not be updated.',
+                    'Background tracking unavailable',
+                );
             });
 
         return () => {
@@ -183,8 +228,27 @@ export default function OndutyScreen() {
         startTracking,
         stopTracking,
         hasActiveTracking,
+        trackingSyncTrigger,
+        clearTrackingWarning,
         showTrackingWarning,
     ]);
+
+    useEffect(() => {
+        let previousState = AppState.currentState;
+        const subscription = AppState.addEventListener('change', nextState => {
+            const returnedToForeground =
+                previousState !== 'active' &&
+                nextState === 'active';
+            previousState = nextState;
+            if (!returnedToForeground) return;
+
+            refetchIn().catch(error => {
+                recordNewRelicErrorEvent('OndutyScreen.refetchActiveSessionOnResume', error);
+            });
+            setTrackingSyncTrigger(value => value + 1);
+        });
+        return () => subscription.remove();
+    }, [refetchIn]);
 
     const { data: reachedData, error: reachedError, refetch: refetchReached } = useGet_reachedQuery();
     const { data: allReasons, error: reasonsError, refetch: refetchAllReasons } = useGet_all_Onduty_reasonQuery();
@@ -232,7 +296,7 @@ export default function OndutyScreen() {
     const authorityWarning = useMemo(() => {
         if (approvalType === 'BOTH' && isHodMissing && isHrMissing) {
             return {
-                title: 'Reporting HOD and HR Not Assigned',
+                title: 'Reporting HOD Not Assigned',
             };
         }
         if (isHodMissing) {
@@ -487,6 +551,15 @@ export default function OndutyScreen() {
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
             >
+                {activeTrackingDocId && trackingWarning && (
+                    <View style={styles.warningBanner}>
+                        <MaterialCommunityIcons name="alert-circle-outline" size={22} color={theme.colors.warning} />
+                        <View style={styles.warningBannerTextGroup}>
+                            <Text style={styles.warningBannerTitle}>{trackingWarning.message}</Text>
+                            <Text style={styles.warningBannerDesc}>{trackingWarning.description}</Text>
+                        </View>
+                    </View>
+                )}
                 {/* 1. Trip Reached Office State */}
                 {reachedData?.data?.docid && reachedData?.data?.inout === 'OUT' ? (
                     <OndutyReachedTrip

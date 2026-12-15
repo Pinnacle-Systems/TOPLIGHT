@@ -17,6 +17,7 @@ import { useSelector } from 'react-redux';
 import { DateInput, Dropdown } from '../../components/reusable_components/Inputs';
 import {
     useGet_history_locationQuery,
+    useGet_live_locationQuery,
     useGet_tracking_usersQuery,
 } from '../../store/api/OndutyApi';
 import { useAppTheme } from '../../theme';
@@ -28,6 +29,7 @@ import {
 import {
     getLocationCaptureTimestamp,
     getLocationStatus,
+    hasActiveOnDutySession,
     isValidLocationPoint,
 } from './locationTrackingUtils';
 
@@ -122,6 +124,17 @@ export default function LocationTrackingScreen() {
         useGet_tracking_usersQuery();
     useRecordNewRelicQueryError('LocationTrackingScreen.useGet_tracking_usersQuery', staffQueryError);
     const staff = useMemo(() => staffResponse?.data || [], [staffResponse?.data]);
+        const {
+            data: liveLocationResponse,
+            error: liveLocationError,
+            isLoading: liveLocationLoading,
+            refetch: refetchLiveLocation,
+        } = useGet_live_locationQuery(
+            { userId: selectedUserId },
+            { skip: mode !== 'live' || !selectedUserId },
+        );
+        useRecordNewRelicQueryError('LocationTrackingScreen.useGet_live_locationQuery', liveLocationError);
+        const persistedLivePoint = Array.isArray(liveLocationResponse) ? liveLocationResponse[0] : null;
 
     const handleModeChange = (newMode) => {
         setMode(newMode);
@@ -141,12 +154,12 @@ export default function LocationTrackingScreen() {
                 value: id,
                 name,
                 id,
-                isLive: Boolean(person.isLive),
+                isLive: hasActiveOnDutySession(person),
             };
         });
 
         const filteredList = (mode === 'live' && statusFilter === 'live')
-            ? list.filter(p => p.isLive)
+            ? list.filter(hasActiveOnDutySession)
             : list;
 
         return {
@@ -180,11 +193,11 @@ export default function LocationTrackingScreen() {
         let list = staff;
 
         if (statusFilter === 'live') {
-            list = list.filter(person => Boolean(person.isLive));
+            list = list.filter(hasActiveOnDutySession);
         } else if (statusFilter === 'offduty') {
-            list = list.filter(person => !person.isLive);
+            list = list.filter(person => !hasActiveOnDutySession(person));
         } else if (mode === 'live' && !statusFilter) {
-            list = list.filter(person => Boolean(person.isLive));
+            list = list.filter(hasActiveOnDutySession);
         }
 
         if (employeeFilter) {
@@ -217,6 +230,7 @@ export default function LocationTrackingScreen() {
 
     const selectedStaff = displayedStaff.find(person => String(person.UserId || person.userId || person.idCard) === selectedUserId)
         || staff.find(person => String(person.UserId || person.userId || person.idCard) === selectedUserId);
+    const selectedStaffIsOnDuty = hasActiveOnDutySession(selectedStaff);
 
     const [socketPoint, setSocketPoint] = useState(null);
     const [socketConnected, setSocketConnected] = useState(Boolean(socket.connected));
@@ -247,7 +261,10 @@ export default function LocationTrackingScreen() {
             const updateUserId = String(data?.userId || data?.UserId || data?.idCard || '');
             const userMatches = updateUserId === String(selectedUserId);
             const coordinatesValid = isValidPoint(data);
-            const hasCaptureTimestamp = Boolean(data?.timeStamp || data?.timestamp || data?.createdAt);
+            const capturedAt = getLocationCaptureTimestamp({
+                timestamp: data?.timeStamp ?? data?.timestamp,
+            });
+            const hasCaptureTimestamp = capturedAt !== null;
 
             console.log('[LocationTracking] Socket location update received', {
                 channel,
@@ -257,15 +274,18 @@ export default function LocationTrackingScreen() {
                 hasCaptureTimestamp,
             });
 
-            if (!userMatches || !coordinatesValid) {
+            if (!userMatches || !coordinatesValid || !hasCaptureTimestamp) {
                 console.warn('[LocationTracking] Ignoring socket location update', {
-                    reason: !data ? 'empty_payload' : (!userMatches ? 'employee_mismatch' : 'invalid_coordinates'),
+                    reason: !data
+                        ? 'empty_payload'
+                        : (!userMatches
+                            ? 'employee_mismatch'
+                            : (!coordinatesValid ? 'invalid_coordinates' : 'missing_capture_timestamp')),
                 });
                 return;
             }
 
             const liveAddr = data.address || data.locationName || null;
-            const capturedAt = data.timeStamp || data.timestamp || data.createdAt || null;
             setSocketPoint({
                 ...data,
                 latitude: Number(data.latitude),
@@ -316,7 +336,17 @@ export default function LocationTrackingScreen() {
         };
     }, [mode, selectedUserId]);
 
-    const livePoint = socketPoint;
+    const livePoint = useMemo(() => {
+        const candidates = [persistedLivePoint, socketPoint].filter(point =>
+            isValidPoint(point) && getLocationStatus(point) !== 'unavailable'
+        );
+        return candidates.reduce((latest, point) => {
+            if (!latest) return point;
+            return getLocationCaptureTimestamp(point) >= getLocationCaptureTimestamp(latest)
+                ? point
+                : latest;
+        }, null);
+    }, [persistedLivePoint, socketPoint]);
 
     const historyDate = moment(date).format('YYYY-MM-DD');
     const {
@@ -370,6 +400,14 @@ export default function LocationTrackingScreen() {
             recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.staff', error);
         }
 
+        if (mode === 'live' && selectedUserId) {
+            try {
+                refetchLiveLocation();
+            } catch (error) {
+                recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.liveLocation', error);
+            }
+        }
+
         if (mode === 'history' && selectedUserId) {
             try {
                 if (!historyLoading && typeof refreshHistory === 'function') {
@@ -379,7 +417,7 @@ export default function LocationTrackingScreen() {
                 recordNewRelicErrorEvent('LocationTrackingScreen.handleRefresh.history', error);
             }
         }
-    }, [mode, selectedUserId, staffLoading, historyLoading, refetch, refreshHistory]);
+    }, [mode, selectedUserId, staffLoading, historyLoading, refetch, refetchLiveLocation, refreshHistory]);
 
     useEffect(() => {
         if (displayedStaff.length > 0) {
@@ -616,10 +654,10 @@ export default function LocationTrackingScreen() {
                             </View>
                         ) : (
                             !!selectedStaff && (
-                                <View style={[styles.liveStatus, selectedStaff.isLive && styles.liveStatusActive]}>
-                                    <View style={[styles.statusDot, selectedStaff.isLive && styles.statusDotActive]} />
-                                    <Text style={[styles.liveStatusText, selectedStaff.isLive && styles.liveStatusTextActive]}>
-                                        {selectedStaff.isLive ? 'On duty' : 'Off duty'}
+                                <View style={[styles.liveStatus, selectedStaffIsOnDuty && styles.liveStatusActive]}>
+                                    <View style={[styles.statusDot, selectedStaffIsOnDuty && styles.statusDotActive]} />
+                                    <Text style={[styles.liveStatusText, selectedStaffIsOnDuty && styles.liveStatusTextActive]}>
+                                        {selectedStaffIsOnDuty ? 'On duty' : 'Off duty'}
                                     </Text>
                                 </View>
                             )
@@ -643,14 +681,14 @@ export default function LocationTrackingScreen() {
                                         accessibilityState={{ selected: isSelected }}
                                     >
                                         <MaterialCommunityIcons
-                                            name={person.isLive ? 'account-voice' : 'account-outline'}
+                                            name={hasActiveOnDutySession(person) ? 'account-voice' : 'account-outline'}
                                             size={18}
                                             color={isSelected ? theme.colors.brandContrast : theme.colors.textSecondary}
                                         />
                                         <Text style={[styles.staffName, isSelected && styles.staffNameSelected]} numberOfLines={1}>
                                             {person.empName || person.empname || person.userName || personId}
                                         </Text>
-                                        {person.isLive && <View style={styles.chipLiveDot} />}
+                                        {hasActiveOnDutySession(person) && <View style={styles.chipLiveDot} />}
                                     </TouchableOpacity>
                                 );
                             })}
@@ -787,7 +825,7 @@ export default function LocationTrackingScreen() {
                                     </TouchableOpacity>
                                 )}
                             </View>
-                        ) : !socketWaitExpired ? (
+                        ) : liveLocationLoading || (!liveLocationResponse && !socketWaitExpired && socketConnected) ? (
                             <View style={styles.mapPlaceholder}>
                                 <ActivityIndicator size="large" color={theme.colors.brand} />
                                 <Text style={styles.placeholderTitle}>
@@ -808,9 +846,6 @@ export default function LocationTrackingScreen() {
                                 />
                                 <Text style={styles.placeholderTitle}>
                                     Location unavailable
-                                </Text>
-                                <Text style={styles.placeholderText}>
-                                    GPS location was not received for this employee.
                                 </Text>
                             </View>
                         )}

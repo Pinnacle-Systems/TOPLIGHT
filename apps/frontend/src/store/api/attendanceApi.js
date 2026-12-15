@@ -1,6 +1,7 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { API_URL } from '@env';
 import { SetHeader } from '../../utils/HeaderSet';
+import NotificationApi from './notificationApi';
 
 const ATT_BASE = `${API_URL}/attendance`;
 
@@ -36,6 +37,7 @@ const AttendanceApi = createApi({
 
         // GET /attendance/approval-list — approval records from PSSATT
         getAttendanceApprovalList: builder.query({
+            // The requester/company argument scopes RTK Query's cache; identity is sent in headers.
             query: () => ({ url: '/approval-list', method: 'GET' }),
             providesTags: ['Att_History'],
         }),
@@ -71,6 +73,12 @@ const AttendanceApi = createApi({
                 headers: { 'Content-Type': 'application/json' },
             }),
             invalidatesTags: ['Att_History', 'Att_Status'],
+            onQueryStarted: (_, { dispatch, queryFulfilled }) => {
+                queryFulfilled.then(
+                    () => dispatch(NotificationApi.util.invalidateTags(['getPermissionRequest'])),
+                    () => {},
+                );
+            },
         }),
     }),
 });

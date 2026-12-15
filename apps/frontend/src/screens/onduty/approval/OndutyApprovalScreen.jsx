@@ -710,7 +710,7 @@ export default function OndutyApprovalScreen({ route, navigation }) {
                 <View style={styles.headerText}>
                     <Text style={styles.title}>On-duty Approval</Text>
                     <Text style={styles.subtitle}>
-                        {requests.length} {requests.length === 1 ? 'request' : 'requests'} pending • Swipe right to approve
+                        {filteredRequests.length} {filteredRequests.length === 1 ? 'request' : 'requests'} pending • Swipe right to approve
                     </Text>
                 </View>
                 <TouchableOpacity
@@ -867,7 +867,7 @@ export default function OndutyApprovalScreen({ route, navigation }) {
                         activeOpacity={0.7}
                     >
                         <Text style={[styles.chipText, filterType === 'all' && styles.chipTextActive]}>
-                            All ({requests.length})
+                            All ({filteredRequests.length})
                         </Text>
                     </TouchableOpacity>
                 </View>

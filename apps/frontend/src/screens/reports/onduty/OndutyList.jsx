@@ -838,23 +838,35 @@ const OndutyList = ({ navigation }) => {
 
                   {/* Data Rows */}
                   {Filtered_sumary_data?.length > 0 ? (
-                    Filtered_sumary_data.map((item, index) => (
-                      <View 
-                        key={item.docid}
-                        style={[
-                          styles.tableRow,
-                          index % 2 === 0 ? styles.evenRow : styles.oddRow
-                        ]}
-                      >
-                        <Text style={[styles.tableCell, styles.columnIndex]}>{index + 1}</Text>
-                        <Text style={[styles.tableCell, styles.columnEmployee]}>{item.empname}{`${item.idCard ? ` (${item.idCard})` : ''}`}</Text>
-                        <Text style={[styles.tableCell, styles.columnUnit]}>{item.in_location || '-'}</Text>
-                        <Text style={[styles.tableCell, styles.columnTime]}>
-                          {friendlyTime(item.in_time)}
-                        </Text>
-                        <Text style={[styles.tableCell, styles.columnPurpose]}>{item.others || '-'}</Text>
-                      </View>
-                    ))
+                    Filtered_sumary_data.map((item, index) => {
+                      const employeeName = item.empname || item.empName ||
+                        item.userData?.userName || item.userData?.username ||
+                        item.userdata?.userName || item.userdata?.username ||
+                        item.createdBy_user?.username || item.createdByUser?.userName || 'Employee';
+                      const employeeId = item.userId || item.idCard || item.idcard ||
+                        item.userData?.idCard || item.userData?.Idcard ||
+                        item.userdata?.idCard || item.userdata?.Idcard;
+
+                      return (
+                        <View 
+                          key={item.docid}
+                          style={[
+                            styles.tableRow,
+                            index % 2 === 0 ? styles.evenRow : styles.oddRow
+                          ]}
+                        >
+                          <Text style={[styles.tableCell, styles.columnIndex]}>{index + 1}</Text>
+                          <Text style={[styles.tableCell, styles.columnEmployee]}>
+                            {employeeId ? `${employeeName} (${employeeId})` : employeeName}
+                          </Text>
+                          <Text style={[styles.tableCell, styles.columnUnit]}>{item.in_location || '-'}</Text>
+                          <Text style={[styles.tableCell, styles.columnTime]}>
+                            {friendlyTime(item.in_time)}
+                          </Text>
+                          <Text style={[styles.tableCell, styles.columnPurpose]}>{item.others || '-'}</Text>
+                        </View>
+                      );
+                    })
                   ) : (
                     <View style={[styles.tableRow, styles.noDataRow]}>
                       <Text style={styles.noDataText}>No summary data available</Text>

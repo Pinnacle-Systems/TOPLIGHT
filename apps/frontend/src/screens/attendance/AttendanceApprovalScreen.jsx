@@ -28,6 +28,16 @@ import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
 } from '../../utils/NewRelicLogger';
+import {
+    comparePunches,
+    filterAttendanceApprovalByTab,
+    filterAttendanceApprovalItems,
+    formatAttendanceDisplayDate,
+    getAttendanceApprovalCounts,
+    getPunchDirection,
+    normalizeLatestPunchDirection,
+    parsePunchTime,
+} from './attendanceApprovalUtils';
 
 const formatTimeIST = (val) => {
     if (!val || val === '--:--' || val === '-' || val === 'null' || val === 'undefined') return '--:--';
@@ -90,15 +100,6 @@ const formatHumanDuration = (val, totalPunches = 1) => {
 
 const displayTime = (val) => formatTimeIST(val);
 
-const formatDisplayDate = (d) => {
-    if (!d) return 'Today';
-    const m = moment(d);
-    if (!m.isValid()) return String(d);
-    if (m.isSame(moment(), 'day')) return `Today, ${m.format('DD MMM')}`;
-    if (m.isSame(moment().subtract(1, 'day'), 'day')) return `Yesterday, ${m.format('DD MMM')}`;
-    return m.format('DD MMM YYYY');
-};
-
 // ── Attendance Item Card ────────────────────────────────────────────────────
 function AttendanceCard({
     item,
@@ -138,7 +139,7 @@ function AttendanceCard({
         ? 'PUNCHED IN'
         : isPunchedOut
             ? 'PUNCHED OUT'
-            : 'NO PUNCHES';
+            : punches.length > 0 ? 'NO VALID PUNCH' : 'NO PUNCHES';
 
     const statusBg = isPunchedIn
         ? theme.colors.successSoft
@@ -157,7 +158,7 @@ function AttendanceCard({
     const punchOut = formatTimeIST(item?.punchOut || item?.PUNCHOUT || item?.outTime);
     const totalTime = formatHumanDuration(item?.totalTimeFormatted || '00:00', totalPunches);
     const phone = item?.phone || item?.mobile || item?.userdata?.phone || item?.userdata?.mobile;
-    const displayDate = formatDisplayDate(
+    const displayDate = formatAttendanceDisplayDate(
         item?.dateStr || item?.attDateStr || item?.date || item?.docdate || item?.docDate || item?.createdAt
     );
 
@@ -236,22 +237,27 @@ function AttendanceCard({
                     {expanded && punches.length > 0 && (
                         <View style={styles.punchesContainer}>
                             {punches.map((p, idx) => {
-                                const isPunchIn = Number(p?.inout) === 1;
+                                const direction = getPunchDirection(p);
+                                const isPunchIn = direction === 1;
+                                const isPunchOut = direction === 0;
+                                const punchColor = isPunchIn
+                                    ? theme.colors.success
+                                    : isPunchOut ? theme.colors.danger : theme.colors.textMuted;
                                 return (
                                     <View key={idx} style={styles.punchItem}>
                                         <View style={styles.punchTypeWrap}>
                                             <MaterialCommunityIcons
-                                                name={isPunchIn ? 'login' : 'logout'}
+                                                name={isPunchIn ? 'login' : isPunchOut ? 'logout' : 'help-circle-outline'}
                                                 size={13}
-                                                color={isPunchIn ? theme.colors.success : theme.colors.danger}
+                                                color={punchColor}
                                             />
                                             <Text
                                                 style={[
                                                     styles.punchTypeText,
-                                                    { color: isPunchIn ? theme.colors.success : theme.colors.danger },
+                                                    { color: punchColor },
                                                 ]}
                                             >
-                                                {isPunchIn ? 'IN' : 'OUT'}
+                                                {isPunchIn ? 'IN' : isPunchOut ? 'OUT' : 'UNKNOWN'}
                                             </Text>
                                         </View>
                                         <Text style={styles.punchTimeText}>{formatTimeIST(p?.atttime)}</Text>
@@ -307,11 +313,10 @@ function AttendanceCard({
 }
 
 // ── Main Attendance Approval Screen ─────────────────────────────────────────
-export default function AttendanceApprovalScreen({ route, navigation }) {
+export default function AttendanceApprovalScreen({ navigation }) {
     const user = useSelector(state => state?.UserDetails);
     const { theme } = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
-    const params = route?.params;
 
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedTab, setSelectedTab] = useState('all'); // 'all' | 'in' | 'out' | deptName
@@ -319,7 +324,6 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [selectedEmployeeId, setSelectedEmployeeId] = useState(null);
     const [isEmployeeDropdownFocus, setIsEmployeeDropdownFocus] = useState(false);
-    const [processedIds, setProcessedIds] = useState(new Set());
     const [processingId, setProcessingId] = useState(null);
 
     // Reject Modal state
@@ -334,14 +338,31 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
         setNewRelicUserContext(Boolean(userIdcard));
     }, [userIdcard]);
 
+    const approvalListRequesterId = String(userIdcard || '');
+    const approvalListCompanyCode = String(user?.GCOMPCODE || '').trim().toUpperCase();
+    const approvalListQueryArgs = {
+        requesterId: approvalListRequesterId,
+        compCode: approvalListCompanyCode,
+    };
+
     const {
-        data: attendanceApprovalData,
+        currentData: attendanceApprovalData,
         isFetching,
         isLoading,
+        isUninitialized,
         isError: approvalListHasError,
         error: approvalListError,
         refetch,
-    } = useGetAttendanceApprovalListQuery(undefined, { refetchOnMountOrArgChange: true });
+    } = useGetAttendanceApprovalListQuery(approvalListQueryArgs, {
+        refetchOnMountOrArgChange: true,
+        skip: !approvalListRequesterId || !approvalListCompanyCode,
+    });
+
+    useEffect(() => {
+        setSelectedEmployeeId(null);
+        setSelectedDate(null);
+        setSearchQuery('');
+    }, [approvalListRequesterId, approvalListCompanyCode]);
 
     const [updateAttendanceApproval, { isLoading: isApprovalSubmitting }] = useRequestAttendance_ApprovalMutation();
 
@@ -372,31 +393,17 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
         );
     }, [employeeAttendanceHasError, employeeAttendanceError, userIdcard]);
 
-    // Strictly consolidate & group attendance records by Employee and Date
+    const attendanceApprovalRecords = useMemo(() => (
+        !isUninitialized && !isFetching && !approvalListHasError &&
+        attendanceApprovalData?.status === 1 && Array.isArray(attendanceApprovalData?.data)
+            ? attendanceApprovalData.data
+            : []
+    ), [attendanceApprovalData, isFetching, isUninitialized, approvalListHasError]);
+
+    // Consolidate only the authorized approval-list response by employee and date.
     const consolidatedList = useMemo(() => {
-        const sourceList = [];
-        if (Array.isArray(attendanceApprovalData?.data) && attendanceApprovalData.data.length > 0) {
-            sourceList.push(...attendanceApprovalData.data);
-        }
-
-        // Only accept items belonging to attendance group from params (exclude leave/permission/onduty)
-        const isAtt = (item) => {
-            const g = String(item?.group || '').toLowerCase();
-            return g === 'attendance' || g === 'att';
-        };
-
-        if (params && typeof params === 'object') {
-            if (isAtt(params)) {
-                sourceList.push(params);
-            }
-            if (Array.isArray(params.all)) {
-                params.all.filter(isAtt).forEach(p => sourceList.push(p));
-            }
-        }
-
-        // Consolidate by Employee + Date
         const grouped = {};
-        sourceList.forEach(item => {
+        attendanceApprovalRecords.forEach(item => {
             if (!item) return;
             const empId = String(item.idcard || item.idCard || item.IDCARD || item.userId || '').trim();
             if (!empId) return;
@@ -422,9 +429,14 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                 // Merge punches if any
                 const existingPunches = grouped[groupKey].punches || [];
                 const newPunches = Array.isArray(item.punches) ? item.punches : [];
-                const seenPunch = new Set(existingPunches.map(p => `${p.atttime}_${p.pmno ?? p.inout}`));
+                const getPunchKey = punch => {
+                    const unqid = String(punch?.unqid || '').trim();
+                    if (unqid) return `id:${unqid}`;
+                    return `punch:${punch?.atttime || ''}_${getPunchDirection(punch)}`;
+                };
+                const seenPunch = new Set(existingPunches.map(getPunchKey));
                 newPunches.forEach(p => {
-                    const pk = `${p.atttime}_${p.pmno ?? p.inout}`;
+                    const pk = getPunchKey(p);
                     if (!seenPunch.has(pk)) {
                         seenPunch.add(pk);
                         existingPunches.push(p);
@@ -434,21 +446,16 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
             }
         });
 
-        // Helper: parse 'HH:MM:SS' or 'HH:MM' to seconds
-        const parseTimeStr = (t) => {
-            if (!t) return 0;
-            const parts = String(t).split(':').map(Number);
-            return (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
-        };
-
         // Helper: sum all IN->OUT punch pair durations
         const calcWorkedFromPunches = (sortedPunches) => {
             let totalSec = 0;
             let lastIn = null;
             for (const p of sortedPunches) {
-                const isIn = Number(p.pmno) === 1 || Number(p.inout) === 1;
-                const isOut = Number(p.pmno) === 2 || Number(p.inout) === 0;
-                const tSec = parseTimeStr(p.atttime);
+                const direction = getPunchDirection(p);
+                const isIn = direction === 1;
+                const isOut = direction === 0;
+                const tSec = parsePunchTime(p.atttime);
+                if (tSec === null) continue;
                 if (isIn) {
                     lastIn = tSec;
                 } else if (isOut && lastIn !== null) {
@@ -462,18 +469,16 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
 
         const list = Object.values(grouped).map(item => {
             const punches = item.punches || [];
-            punches.sort((a, b) => parseTimeStr(a.atttime) - parseTimeStr(b.atttime));
+            punches.sort(comparePunches);
 
-            const firstIn = punches.find(p => Number(p.pmno) === 1 || Number(p.inout) === 1);
-            const lastOut = [...punches].reverse().find(p => Number(p.pmno) === 2 || Number(p.inout) === 0);
-            const lastPunch = punches[punches.length - 1];
+            const firstIn = punches.find(p => getPunchDirection(p) === 1);
+            const lastOut = [...punches].reverse().find(p => getPunchDirection(p) === 0);
 
             if (firstIn && (!item.punchIn || item.punchIn === '--:--')) item.punchIn = firstIn.atttime;
+            if (!firstIn && (!item.punchIn || item.punchIn === '--:--')) item.punchIn = '--:--';
             if (lastOut && (!item.punchOut || item.punchOut === '--:--')) item.punchOut = lastOut.atttime;
-            if (lastPunch) {
-                const isPunchIn = Number(lastPunch.pmno) === 1 || Number(lastPunch.inout) === 1;
-                item.lastInout = isPunchIn ? 1 : 0;
-            }
+            if (!lastOut && (!item.punchOut || item.punchOut === '--:--')) item.punchOut = '--:--';
+            item.lastInout = normalizeLatestPunchDirection(item.latestInout);
             item.totalPunches = punches.length;
 
             // Calculate worked hours from IN->OUT pairs (not first-punch to last-punch)
@@ -495,16 +500,9 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
         });
 
         return list;
-    }, [attendanceApprovalData?.data, params]);
+    }, [attendanceApprovalRecords]);
 
-    // Filter out locally processed (approved/rejected) items
-    const pendingList = useMemo(() => {
-        return consolidatedList.filter(item => {
-            const idKey = String(item?.id || item?.idcard || item?.docid || '').trim();
-            if (!idKey || processedIds.has(idKey)) return false;
-            return true;
-        });
-    }, [consolidatedList, processedIds]);
+    const pendingList = consolidatedList;
 
     // Unique departments for filter chips
     const departments = useMemo(() => {
@@ -560,59 +558,25 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
         ];
     }, [pendingList, employeeAttendanceData?.data]);
 
-    // Filtered attendance list by search, tab, date & employee
+    // Table and summary counts share this employee/date/search-filtered dataset.
+    const filteredBySelection = useMemo(
+        () => filterAttendanceApprovalItems(pendingList, {
+            searchQuery,
+            selectedDate,
+            selectedEmployeeId,
+        }),
+        [pendingList, searchQuery, selectedDate, selectedEmployeeId],
+    );
+
+    const summaryCounts = useMemo(() => {
+        if (isUninitialized || isFetching || approvalListHasError) return null;
+        return getAttendanceApprovalCounts(filteredBySelection);
+    }, [filteredBySelection, isFetching, isUninitialized, approvalListHasError]);
+
+    // The table adds its active status tab to the same filtered dataset used by counts.
     const filteredList = useMemo(() => {
-        return pendingList.filter(item => {
-            const lastInout = item?.lastInout == null ? null : String(item.lastInout);
-            const dept = String(item?.deptname || item?.deptName || item?.DEPTNAME || '').trim();
-            const rawDate = item?.dateStr || item?.attDateStr || item?.docdate || '';
-            const isToday = rawDate ? moment(rawDate).isSame(moment(), 'day') : false;
-
-            // Date filter
-            if (selectedDate) {
-                const filterDateFormatted = moment(selectedDate).format('YYYY-MM-DD');
-                const itemDateFormatted = rawDate ? moment(rawDate).format('YYYY-MM-DD') : '';
-                if (itemDateFormatted !== filterDateFormatted) return false;
-            }
-
-            // Employee filter
-            if (selectedEmployeeId && selectedEmployeeId !== 'ALL') {
-                const itemEmpId = String(item?.idcard || item?.idCard || item?.IDCARD || item?.userId || '').trim().toLowerCase();
-                if (itemEmpId !== selectedEmployeeId.toLowerCase()) return false;
-            }
-
-            if (selectedTab === 'in' && lastInout !== '1') return false;
-            if (selectedTab === 'out' && lastInout !== '0') return false;
-            if (selectedTab === 'today' && !isToday) return false;
-            if (
-                selectedTab !== 'all' &&
-                selectedTab !== 'in' &&
-                selectedTab !== 'out' &&
-                selectedTab !== 'today' &&
-                dept !== selectedTab
-            ) {
-                return false;
-            }
-
-            if (!searchQuery.trim()) return true;
-            const q = searchQuery.toLowerCase().trim();
-            const empName = String(item?.empname || item?.empName || item?.userName || '').toLowerCase();
-            const empId = String(item?.idcard || item?.idCard || item?.IDCARD || '').toLowerCase();
-            const comp = String(item?.compcode || item?.COMPCODE || '').toLowerCase();
-            const department = dept.toLowerCase();
-            const dateStr = String(item?.dateStr || item?.attDateStr || '').toLowerCase();
-            const formattedDate = formatDisplayDate(rawDate).toLowerCase();
-
-            return (
-                empName.includes(q) ||
-                empId.includes(q) ||
-                comp.includes(q) ||
-                department.includes(q) ||
-                dateStr.includes(q) ||
-                formattedDate.includes(q)
-            );
-        });
-    }, [pendingList, selectedTab, searchQuery, selectedDate, selectedEmployeeId]);
+        return filterAttendanceApprovalByTab(filteredBySelection, selectedTab);
+    }, [filteredBySelection, selectedTab]);
 
     // Handle Approve Action (Updates APPROVAL_STATUS in PSSATT)
     const handleApprove = useCallback(async (item) => {
@@ -631,9 +595,6 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                 approvedBy: approverIdcard || user?.userName || 'Approver',
                 compcode: user?.GCOMPCODE || item?.compcode,
             }).unwrap();
-
-            setProcessedIds(prev => new Set([...prev, idKey]));
-            refetch?.();
 
             const empName = item?.empname || item?.empName || item?.idcard || 'Employee';
             showMessage({
@@ -669,7 +630,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
         } finally {
             setProcessingId(null);
         }
-    }, [theme, user, updateAttendanceApproval, refetch]);
+    }, [theme, user, updateAttendanceApproval]);
 
     // Open Reject Modal
     const handleOpenRejectModal = useCallback((item) => {
@@ -703,9 +664,6 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                 rejectRemark: rejectReason || 'Rejected by supervisor',
                 compcode: user?.GCOMPCODE || rejectTargetItem?.compcode,
             }).unwrap();
-
-            setProcessedIds(prev => new Set([...prev, idKey]));
-            refetch?.();
 
             showMessage({
                 message: 'Attendance Rejected',
@@ -743,7 +701,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
             setRejectTargetItem(null);
             setRejectReason('');
         }
-    }, [rejectTargetItem, rejectReason, theme, user, updateAttendanceApproval, refetch]);
+    }, [rejectTargetItem, rejectReason, theme, user, updateAttendanceApproval]);
 
     // Handle Phone Call
     const handleCall = useCallback((phone) => {
@@ -794,13 +752,12 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                 <View style={styles.headerText}>
                     <Text style={styles.title}>Attendance Approval</Text>
                     <Text style={styles.subtitle}>
-                        {pendingList.length} {pendingList.length === 1 ? 'record' : 'records'} pending · Swipe right to approve
+                        {summaryCounts ? summaryCounts.all : '...'} {summaryCounts?.all === 1 ? 'record' : 'records'} pending · Swipe right to approve
                     </Text>
                 </View>
                 <TouchableOpacity
                     style={styles.refreshBtn}
                     onPress={() => {
-                        setProcessedIds(new Set());
                         refetch?.();
                     }}
                     activeOpacity={0.7}
@@ -935,12 +892,13 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
 
                 {/* Filter Chips */}
                 <View style={styles.filterChipsRow}>
-                    {(selectedDate || selectedEmployeeId) && (
+                    {(selectedDate || selectedEmployeeId || searchQuery) && (
                         <TouchableOpacity
                             style={[styles.chip, styles.chipReset]}
                             onPress={() => {
                                 setSelectedDate(null);
                                 setSelectedEmployeeId(null);
+                                setSearchQuery('');
                             }}
                             activeOpacity={0.7}
                         >
@@ -954,7 +912,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                         activeOpacity={0.7}
                     >
                         <Text style={[styles.chipText, selectedTab === 'all' && styles.chipTextActive]}>
-                            All ({pendingList.length})
+                            All ({summaryCounts ? summaryCounts.all : '...'})
                         </Text>
                     </TouchableOpacity>
 
@@ -964,7 +922,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                         activeOpacity={0.7}
                     >
                         <Text style={[styles.chipText, selectedTab === 'today' && styles.chipTextActive]}>
-                            Today ({pendingList.filter(i => moment(i.dateStr || i.attDateStr || i.docdate).isSame(moment(), 'day')).length})
+                            Today ({summaryCounts ? summaryCounts.today : '...'})
                         </Text>
                     </TouchableOpacity>
 
@@ -974,7 +932,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                         activeOpacity={0.7}
                     >
                         <Text style={[styles.chipText, selectedTab === 'in' && styles.chipTextActive]}>
-                            Punched In ({pendingList.filter(i => String(i?.lastInout) === '1').length})
+                            Punched In ({summaryCounts ? summaryCounts.punchedIn : '...'})
                         </Text>
                     </TouchableOpacity>
 
@@ -984,7 +942,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                         activeOpacity={0.7}
                     >
                         <Text style={[styles.chipText, selectedTab === 'out' && styles.chipTextActive]}>
-                            Punched Out ({pendingList.filter(i => String(i?.lastInout) === '0').length})
+                            Punched Out ({summaryCounts ? summaryCounts.punchedOut : '...'})
                         </Text>
                     </TouchableOpacity>
 
@@ -993,7 +951,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
             </View>
 
             {/* 3. List or Empty State */}
-            {isLoading || isFetching ? (
+            {isLoading || isFetching || isUninitialized ? (
                 <View style={styles.loadingWrap}>
                     <ActivityIndicator size="large" color={theme.colors.brand} />
                     <Text style={styles.loadingText}>Fetching attendance records...</Text>
@@ -1008,10 +966,7 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                     refreshControl={
                         <RefreshControl
                             refreshing={isFetching}
-                            onRefresh={() => {
-                                setProcessedIds(new Set());
-                                refetch?.();
-                            }}
+                            onRefresh={() => refetch?.()}
                             colors={[theme.colors.brand]}
                             tintColor={theme.colors.brand}
                         />
@@ -1025,7 +980,9 @@ export default function AttendanceApprovalScreen({ route, navigation }) {
                             />
                             <Text style={styles.emptyTitle}>All Caught Up!</Text>
                             <Text style={styles.emptySubtitle}>
-                                {searchQuery || selectedTab !== 'all'
+                                {approvalListHasError
+                                    ? 'Unable to load attendance records. Pull to retry.'
+                                    : searchQuery || selectedTab !== 'all'
                                     ? 'No attendance records match your search or filter.'
                                     : 'There are no attendance records awaiting your review.'}
                             </Text>

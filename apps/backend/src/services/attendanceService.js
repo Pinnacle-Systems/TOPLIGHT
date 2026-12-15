@@ -629,6 +629,18 @@ function timeToSeconds(timeStr) {
   return (h * 3600) + (m * 60) + (s || 0);
 }
 
+function getPunchDirection(inout, pmno) {
+  if (inout !== null && inout !== undefined && String(inout).trim() !== '') {
+    const direction = Number(inout);
+    if (direction === 0 || direction === 1) return direction;
+  }
+
+  const punchNo = Number(pmno);
+  if (punchNo === 1) return 1;
+  if (punchNo === 2) return 0;
+  return null;
+}
+
 // Format seconds into "HH:mm:ss" for both summary and log rows
 function formatDuration(totalSeconds) {
   if (!totalSeconds || totalSeconds <= 0) return "00:00:00";
@@ -672,40 +684,90 @@ function formatHumanDuration(totalSeconds) {
 // ---------------------------------------------------------------------------
 // GET ATTENDANCE APPROVAL LIST FROM ATT
 // ---------------------------------------------------------------------------
-export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subordinate, includeAll = false } = {}) {
-  const rowLimit = includeAll ? '' : 'WHERE ROWNUM <= 1000';
+export async function fetchAttendanceApprovalItems(connection, { COMPCODE, employeeIds = [], includeAll = false } = {}) {
+  const uniqueEmployeeIds = Array.isArray(employeeIds)
+    ? [...new Set(employeeIds.map(id => String(id || '').trim()).filter(Boolean))]
+    : [];
+  const canViewAllEmployees = includeAll === true;
+  if (!canViewAllEmployees && uniqueEmployeeIds.length === 0) return [];
+
+  const employeeFilter = canViewAllEmployees
+    ? ''
+    : `AND IDCARD IN (${uniqueEmployeeIds.map((_, index) => `:employee${index}`).join(', ')})`;
+  const binds = Object.fromEntries(uniqueEmployeeIds.map((id, index) => [`employee${index}`, id]));
   const sql = `
-    SELECT 
-      TO_CHAR(ATTDATE, 'YYYY-MM-DD') AS ATTDATE_STR,
-      ATTDATE,
-      ATTTIME,
-      COMPCODE,
-      IDCARD,
-      INOUT,
-      PMNO,
-      UNQID,
-      USERNAME,
-      DTYPE,
-      APPROVAL_STATUS
-    FROM (
+    WITH PENDING_PUNCHES AS (
       SELECT ATTDATE, ATTTIME, COMPCODE, IDCARD, INOUT, PMNO, UNQID, USERNAME, DTYPE, APPROVAL_STATUS
       FROM ${COMPCODE}ATT
       WHERE IDCARD IS NOT NULL
-        AND (APPROVAL_STATUS IS NULL OR LOWER(APPROVAL_STATUS) NOT IN ('approved', 'rejected')) ${subordinate ? `AND IDCARD IN(${subordinate}) ` : ''} AND IPADD IN('By HOD/Admin','Captured via Mobile')
-      ORDER BY ATTDATE DESC, ATTTIME DESC
+        AND (APPROVAL_STATUS IS NULL OR LOWER(TRIM(APPROVAL_STATUS)) = 'pending')
+        ${employeeFilter}
+        AND IPADD IN('By HOD/Admin','Captured via Mobile')
+    ),
+    PENDING_DAYS AS (
+      SELECT DISTINCT IDCARD, TRUNC(ATTDATE) AS ATTDATE_DAY
+      FROM PENDING_PUNCHES
+    ),
+    RANKED_HISTORY AS (
+      SELECT
+        A.IDCARD,
+        TRUNC(A.ATTDATE) AS ATTDATE_DAY,
+        CASE
+          WHEN TRIM(TO_CHAR(A.INOUT)) = '1' THEN 1
+          WHEN TRIM(TO_CHAR(A.INOUT)) = '0' THEN 0
+          WHEN TRIM(TO_CHAR(A.PMNO)) = '1' THEN 1
+          WHEN TRIM(TO_CHAR(A.PMNO)) = '2' THEN 0
+        END AS LATEST_INOUT,
+        ROW_NUMBER() OVER (
+          PARTITION BY A.IDCARD, TRUNC(A.ATTDATE)
+          ORDER BY A.ATTDATE DESC, A.ATTTIME DESC, A.UNQID DESC NULLS LAST
+        ) AS ROW_NUM
+      FROM ${COMPCODE}ATT A
+      JOIN PENDING_DAYS D
+        ON D.IDCARD = A.IDCARD
+       AND D.ATTDATE_DAY = TRUNC(A.ATTDATE)
+      WHERE A.IPADD IN('By HOD/Admin','Captured via Mobile')
+        AND (A.APPROVAL_STATUS IS NULL OR LOWER(TRIM(A.APPROVAL_STATUS)) IN ('pending', 'approved'))
+        AND (
+          TRIM(TO_CHAR(A.INOUT)) IN ('0', '1')
+          OR TRIM(TO_CHAR(A.PMNO)) IN ('1', '2')
+        )
+        AND REGEXP_LIKE(
+          TRIM(TO_CHAR(A.ATTTIME)),
+          '^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$'
+        )
     )
-    ${rowLimit}
+    SELECT
+      TO_CHAR(P.ATTDATE, 'YYYY-MM-DD') AS ATTDATE_STR,
+      P.ATTDATE,
+      P.ATTTIME,
+      P.COMPCODE,
+      P.IDCARD,
+      P.INOUT,
+      P.PMNO,
+      P.UNQID,
+      P.USERNAME,
+      P.DTYPE,
+      P.APPROVAL_STATUS,
+      H.LATEST_INOUT
+    FROM PENDING_PUNCHES P
+    LEFT JOIN RANKED_HISTORY H
+      ON H.IDCARD = P.IDCARD
+     AND H.ATTDATE_DAY = TRUNC(P.ATTDATE)
+     AND H.ROW_NUM = 1
+    ORDER BY P.ATTDATE DESC, P.ATTTIME DESC, P.UNQID DESC NULLS LAST
   `;
 
-  const result = await connection.execute(sql);
+  const result = await connection.execute(sql, binds);
   if (!result?.rows?.length) return [];
 
   const groups = {};
-  for (const [attDateStr, attdate, atttime, compcode, idcard, inout, pmno, unqid, username, dtype, approvalStatus] of result.rows) {
+  for (const [attDateStr, attdate, atttime, compcode, idcard, inout, pmno, unqid, username, dtype, approvalStatus, latestInout] of result.rows) {
     const key = `${idcard}_${attDateStr}`;
     if (!groups[key]) {
       const rawName = username ? String(username).split('@')[0].trim() : String(idcard);
       const formattedName = rawName.charAt(0).toUpperCase() + rawName.slice(1).toLowerCase();
+      const latestDirection = latestInout == null ? null : Number(latestInout);
       groups[key] = {
         id: `ATT-${idcard}-${attDateStr}`,
         docid: `ATT-${idcard}-${attDateStr}`,
@@ -726,6 +788,7 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subord
         group: 'attendance',
         approvalStatus: approvalStatus || 'pending',
         approval_status: approvalStatus || 'pending',
+        latestInout: latestDirection === 0 || latestDirection === 1 ? latestDirection : null,
         punches: [],
         firstIn: null,
         lastOut: null,
@@ -733,9 +796,9 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subord
       };
     }
 
-    const isPunchIn = Number(pmno) === 1;
+    const punchDirection = getPunchDirection(inout, pmno);
     groups[key].punches.push({
-      inout: isPunchIn ? 1 : 0,
+      inout: punchDirection,
       pmno: Number(pmno),
       atttime,
       atttimeFormatted: formatTimeIST(atttime),
@@ -764,16 +827,19 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subord
       item.empName = userMap[item.idcard];
       item.userName = userMap[item.idcard];
     }
-    item.punches.sort((a, b) => timeToSeconds(a.atttime) - timeToSeconds(b.atttime));
+    item.punches.sort((a, b) => {
+      const timeDifference = timeToSeconds(a.atttime) - timeToSeconds(b.atttime);
+      if (timeDifference !== 0) return timeDifference;
+      return String(a.unqid || '').localeCompare(String(b.unqid || ''), undefined, { numeric: true });
+    });
     item.totalPunches = item.punches.length;
 
-    const firstInRow = item.punches.find(p => p.pmno === 1);
-    const lastOutRow = [...item.punches].reverse().find(p => p.pmno === 2);
-    const lastPunch = item.punches[item.punches.length - 1];
+    const firstInRow = item.punches.find(p => p.inout === 1);
+    const lastOutRow = [...item.punches].reverse().find(p => p.inout === 0);
 
-    item.punchIn = firstInRow ? firstInRow.atttime : (item.punches[0] ? item.punches[0].atttime : '--:--');
+    item.punchIn = firstInRow ? firstInRow.atttime : '--:--';
     item.punchOut = lastOutRow ? lastOutRow.atttime : '--:--';
-    item.lastInout = lastPunch ? (lastPunch.pmno === 1 ? 1 : 0) : 0;
+    item.lastInout = item.latestInout;
 
     let workedSeconds = 0;
     if (firstInRow && lastOutRow) {
@@ -786,7 +852,9 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subord
     item.punchInFormatted = formatTimeIST(item.punchIn);
     item.punchOutFormatted = formatTimeIST(item.punchOut);
 
-    const statusTag = item.lastInout === 1 ? 'Punched IN' : 'Punched OUT';
+    const statusTag = item.lastInout === 1
+      ? 'Punched IN'
+      : item.lastInout === 0 ? 'Punched OUT' : 'No valid punch';
     item.reason = `${statusTag} · Total: ${item.humanWorked}`;
     item.userdata = {
       username: item.empname,
@@ -802,29 +870,77 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE,subord
   return list;
 }
 
+export async function getApprovalRequesterScope(requesterId) {
+  const normalizedRequesterId = String(requesterId || '').trim();
+  if (!normalizedRequesterId) {
+    return { requester: null, includeAll: false, employeeIds: [] };
+  }
+
+  const requester = await prisma_Connector.user.findFirst({
+    where: { idCard: normalizedRequesterId },
+    select: { idCard: true, userName: true, level: true, isAdmin: true },
+  });
+  if (!requester) {
+    return { requester: null, includeAll: false, employeeIds: [] };
+  }
+
+  const includeAll = Boolean(
+    requester.isAdmin || String(requester.level || '').toLowerCase() === 'admin'
+  );
+  const supervisorIds = [...new Set([
+    requester.idCard,
+    requester.userName,
+    normalizedRequesterId,
+  ].map(id => String(id || '').trim()).filter(Boolean))];
+  const employees = supervisorIds.length > 0
+    ? await prisma_Connector.user.findMany({
+      where: {
+        OR: [
+          { hod: { in: supervisorIds } },
+          { hr: { in: supervisorIds } },
+        ],
+      },
+      select: { idCard: true },
+    })
+    : [];
+  const employeeIds = Array.isArray(employees)
+    ? [...new Set(
+      employees.map(employee => String(employee?.idCard || '').trim()).filter(Boolean)
+    )]
+    : [];
+
+  return { requester, includeAll, employeeIds };
+}
+
+export async function fetchAttendanceApprovalItemsForRequester(
+  connection,
+  { COMPCODE, requesterId, requesterScope } = {},
+) {
+  const scope = requesterScope || await getApprovalRequesterScope(requesterId);
+  if (!scope.requester) return [];
+
+  const includeAll = Boolean(
+    scope.requester.isAdmin || String(scope.requester.level || '').toLowerCase() === 'admin'
+  );
+  const employeeIds = Array.isArray(scope.employeeIds) ? scope.employeeIds : [];
+  if (!includeAll && employeeIds.length === 0) return [];
+
+  return fetchAttendanceApprovalItems(connection, {
+    COMPCODE,
+    employeeIds,
+    includeAll,
+  });
+}
+
 export async function getAttendanceApprovalList(req, res) {
   let connection;
   try {
     const COMPCODE = String(req?.headers?.compcode).toUpperCase();
     const requesterId = String(req?.headers?.idcard || '').trim();
-    const requester = requesterId
-      ? await prisma_Connector.user.findFirst({
-        where: { idCard: requesterId },
-        select: { level: true, isAdmin: true },
-      })
-      : null;
-
-
-    const includeAll = Boolean(
-      requester?.isAdmin || String(requester?.level || '').toLowerCase() === 'admin'
-    );
-
-    const  isSuperiorsEmployees =  await prisma_Connector.user.findMany({ where : {hod:requesterId} })
-    const  subordinate = isSuperiorsEmployees?.map((employee) => employee.idCard)?.toString()
     connection = await getConnection();
     if (!connection) return res.status(500).json({ status: 0, message: "Database connection failed", data: [] });
 
-    const data = await fetchAttendanceApprovalItems(connection, { COMPCODE ,  subordinate , includeAll });
+    const data = await fetchAttendanceApprovalItemsForRequester(connection, { COMPCODE, requesterId });
     return res.status(200).json({ status: 1, data });
   } catch (err) {
     logServiceError("AttendanceService:getAttendanceApprovalList", err, req);

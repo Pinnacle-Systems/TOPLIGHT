@@ -1026,11 +1026,8 @@ export async function getEmployeeIdsWithAtt(req, res) {
   let connection = null;
 
   try {
-    const rawHod = req?.query?.hod;
-    const rawHr  = req?.query?.hr;
-//    const rawId  = req?.query?.idCard || req?.query?.Idcard;
-    const supervisorId = (rawHod ) ? String(rawHod).trim() : null;
-     const COMPCODE = String(req?.headers?.compcode).toUpperCase();
+    const supervisorId = String(req?.headers?.idcard || req?.headers?.Idcard || '').trim();
+    const COMPCODE = String(req?.headers?.compcode || '').toUpperCase();
 
     if (!supervisorId) {
       return res.json({ status: 1, statusCode: 0, data: [] });
@@ -1059,39 +1056,25 @@ export async function getEmployeeIdsWithAtt(req, res) {
       supervisorLevel = String(supervisorUser.level || '').toLowerCase();
     }
 
-    // 1. Get employee records under this HOD  from Prisma
-    let prismaIdget = await prisma_Connector?.user?.findMany({
-      where: {
-        OR: [
-          { hod: supervisorCard },
-          { hod: supervisorName },
-          { hod: supervisorId },
-        ],
-      },
-      include: {
-        companies: true,
-      },
-    });
-
-    // If supervisor is HR and no direct hr/hod mapping was set, include all company employees for HR
-    if ((!prismaIdget || prismaIdget.length === 0) && (supervisorLevel === 'hr' || rawHr)) {
-      const compCodes = (supervisorUser?.companies || []).map(c => c.companyCode).filter(Boolean);
-      prismaIdget = await prisma_Connector?.user?.findMany({
-        where: compCodes.length > 0 ? {
-          companies: {
-            some: {
-              companyCode: { in: compCodes },
-            },
-          },
-        } : {},
+    const supervisorIds = [...new Set([supervisorCard, supervisorName, supervisorId]
+      .map(id => String(id || '').trim())
+      .filter(Boolean))];
+    let prismaIdget = supervisorIds.length > 0
+      ? await prisma_Connector?.user?.findMany({
+        where: {
+          OR: [
+            { hod: { in: supervisorIds } },
+            { hr: { in: supervisorIds } },
+          ],
+        },
         include: {
           companies: true,
         },
-      });
-    }
+      })
+      : [];
 
-    // If supervisor is Admin, include all users
-    if ((!prismaIdget || prismaIdget.length === 0) && (supervisorUser?.isAdmin || supervisorLevel === 'admin' || req?.query?.admin === 'true')) {
+    // Admin access remains role-based; an unassigned HOD/HR never falls back to all employees.
+    if ((!prismaIdget || prismaIdget.length === 0) && (supervisorUser?.isAdmin || supervisorLevel === 'admin')) {
       prismaIdget = await prisma_Connector?.user?.findMany({
         include: {
           companies: true,

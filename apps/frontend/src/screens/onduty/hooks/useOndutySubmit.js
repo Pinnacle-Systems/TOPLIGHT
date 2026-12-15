@@ -30,6 +30,7 @@ import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
 } from '../../../utils/NewRelicLogger';
+import { hasValidOndutyCoordinates } from '../utils/ondutyCoordinates';
 
 const ONDUTY_API = `${BASE_URL.replace(/\/$/, '')}/onduty/requestOnduty`;
 
@@ -144,8 +145,7 @@ export function useOndutySubmit({
 
         if (approvalType === 'BOTH' && isHodMissing && isHrMissing && UserSelect?.level !== "admin") {
             showMessage({
-                message: 'Reporting Authorities Not Assigned',
-                description: 'Your profile is configured for dual HOD and HR approval in User Control, but neither an HOD nor an HR is assigned. Please contact your administrator.',
+                message: 'Reporting HOD Not Assigned',
                 type: 'danger',
                 duration: 5000,
             });
@@ -154,9 +154,6 @@ export function useOndutySubmit({
         if (isHodMissing && UserSelect?.level !== "admin") {
             showMessage({
                 message: 'Reporting HOD Not Assigned',
-                description: approvalType === 'BOTH'
-                    ? 'Your profile requires dual HOD and HR approval, but no reporting HOD is assigned. Please contact your administrator in User Control.'
-                    : 'Your profile is configured for HOD approval, but no reporting HOD is assigned. OnDuty requests require an HOD for approval. Please contact your administrator in User Control.',
                 type: 'danger',
                 duration: 5000,
             });
@@ -437,7 +434,20 @@ export function useOndutySubmit({
         try {
             const targetDocId = overrideDocId || docId;
             const hasKmEnabled = Boolean(formState.isKmEntryEnabled);
-           let coords = await fetchFreshOndutyLocation({ signal: attempt.controller.signal, onStage });
+            const coords = await fetchFreshOndutyLocation({
+                signal: attempt.controller.signal,
+                onStage,
+                allowZeroCoordinates: true,
+            });
+            if (!hasValidOndutyCoordinates(coords?.latitude, coords?.longitude)) {
+                showMessage({
+                    message: 'Location Required',
+                    description: 'Valid GPS latitude and longitude are required to check out.',
+                    type: 'danger',
+                    duration: 4500,
+                });
+                return;
+            }
 
             const response = await requestOndutyOut({
                 docid: targetDocId,

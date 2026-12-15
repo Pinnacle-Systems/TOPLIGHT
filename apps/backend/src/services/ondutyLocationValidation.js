@@ -42,6 +42,12 @@ function readNumberAlias(primary, alternate) {
   return first;
 }
 
+function validOutCoordinatePair(latitude, longitude) {
+  return Number.isFinite(latitude) && Number.isFinite(longitude) &&
+    latitude >= -90 && latitude <= 90 &&
+    longitude >= -180 && longitude <= 180;
+}
+
 export function validateOndutyInLocation(body, now = Date.now()) {
   if (!body || typeof body !== 'object') return null;
 
@@ -74,14 +80,32 @@ export function validateOndutyInLocation(body, now = Date.now()) {
   };
 }
 
+export function validateOndutyOutLocation(body) {
+  if (!body || typeof body !== 'object') return null;
+
+  const latitude = readNumberAlias(body.out_latitude, body.outLatitude);
+  const longitude = readNumberAlias(body.out_longtiude, body.outLongtiude);
+  if (!validOutCoordinatePair(latitude, longitude)) return null;
+
+  const address = [body.out_address, body.outAddress, body.out_location, body.outLocation]
+    .find(validLocationAddress);
+  const fullAddress = address ? address.trim() : null;
+
+  return {
+    outLatitude: String(latitude),
+    outLongtiude: String(longitude),
+    outAddress: fullAddress,
+    outLocation: fullAddress ? Array.from(fullAddress).slice(0, 191).join('') : null,
+  };
+}
+
 // For historical map points, null/empty values must never become zero via Number(null).
 export function validStoredCoordinatePair(latitude, longitude) {
   return validCoordinatePair(finiteNumber(latitude), finiteNumber(longitude));
 }
 
-// The new app sends no OUT or Reached location. Preserve genuine supplied data
-// from legacy clients only when the coordinate pair and resolved address are
-// valid; never derive an OUT location from an IN fix or a tracking record.
+// Reached may include a legacy OUT location; preserve it only when the
+// coordinate pair and resolved address are valid.
 export function readOptionalOndutyOutLocation(body) {
   const latitude = readNumberAlias(body.out_latitude, body.outLatitude);
   const longitude = readNumberAlias(body.out_longtiude, body.outLongtiude);

@@ -27,6 +27,10 @@ export function formatUserFriendlyError(error, defaultMessage = "The request cou
 
     const lower = raw.toLowerCase();
 
+    if (lower === 'reporting hod not assigned') {
+        return 'Reporting HOD Not Assigned';
+    }
+
     // 1. HOD issues
     if (
         lower.includes('permissionhod') || 

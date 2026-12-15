@@ -1,6 +1,7 @@
 import {
     getLocationCaptureTimestamp,
     getLocationStatus,
+    hasActiveOnDutySession,
     isValidLocationPoint,
     LIVE_LOCATION_STALE_MS,
 } from '../locationTrackingUtils';
@@ -16,6 +17,7 @@ describe('locationTrackingUtils', () => {
     test('normalizes seconds and milliseconds capture timestamps', () => {
         expect(getLocationCaptureTimestamp({ timestamp: 1700000000 })).toBe(1700000000000);
         expect(getLocationCaptureTimestamp({ timeStamp: 1700000000123 })).toBe(1700000000123);
+        expect(getLocationCaptureTimestamp({ createdAt: 1700000000123 })).toBeNull();
     });
 
     test('shows live only while capture is within the freshness threshold', () => {
@@ -29,8 +31,26 @@ describe('locationTrackingUtils', () => {
         }, now)).toBe('last-recorded');
     });
 
+    test('keeps duty status based on the active session, independent of location age', () => {
+        expect(hasActiveOnDutySession({
+            isLive: true,
+            timestamp: Date.now() - 20 * 60 * 1000,
+        })).toBe(true);
+        expect(hasActiveOnDutySession({ isLive: false, timestamp: Date.now() })).toBe(false);
+    });
+
     test('reports unavailable when no valid GPS location exists', () => {
         expect(getLocationStatus(null)).toBe('unavailable');
         expect(getLocationStatus({ latitude: 0, longitude: 0, timestamp: Date.now() })).toBe('unavailable');
+        expect(getLocationStatus({ latitude: 12.9716, longitude: 77.5946 })).toBe('unavailable');
+    });
+
+    test('does not mark a future capture timestamp as live', () => {
+        const now = 1700000000000;
+        expect(getLocationStatus({
+            latitude: 12.9716,
+            longitude: 77.5946,
+            timestamp: now + 1,
+        }, now)).toBe('unavailable');
     });
 });

@@ -27,11 +27,11 @@ export function validAddress(value) {
         !/^near\s+[-+]?\d+(?:\.\d+)?\s*,\s*[-+]?\d+(?:\.\d+)?$/i.test(value.trim());
 }
 
-export function validateOndutyFix(fix, now = Date.now()) {
+export function validateOndutyFix(fix, now = Date.now(), allowZeroCoordinates = false) {
     const { latitude, longitude, accuracy, timestamp } = fix || {};
     return [latitude, longitude, accuracy, timestamp].every(Number.isFinite) &&
         Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 &&
-        !(latitude === 0 && longitude === 0) && accuracy >= 0 &&
+        (allowZeroCoordinates || !(latitude === 0 && longitude === 0)) && accuracy >= 0 &&
         accuracy <= ONDUTY_LOCATION_POLICY.maxAccuracyMetres &&
         timestamp > 0 && timestamp <= now && now - timestamp <= ONDUTY_LOCATION_POLICY.maxAgeMs;
 }
@@ -100,7 +100,7 @@ function bounded(promise, ms, signal, cancel = () => {}) {
 }
 
 let nextRequest = 0;
-export async function fetchFreshOndutyLocation({ signal, onStage }) {
+export async function fetchFreshOndutyLocation({ signal, onStage, allowZeroCoordinates = false }) {
     onStage('Checking location permission...');
     ensureActive(signal);
     let permission = await checkForegroundLocationPermission();
@@ -146,12 +146,12 @@ export async function fetchFreshOndutyLocation({ signal, onStage }) {
         throw error;
     }
     ensureActive(signal);
-    if (!validateOndutyFix(fix)) throw locationFailure();
+    if (!validateOndutyFix(fix, Date.now(), allowZeroCoordinates)) throw locationFailure();
     onStage('Resolving address...');
     const address = await bounded(native.getAddressFromCoords(fix.latitude, fix.longitude),
         ONDUTY_LOCATION_POLICY.geocodeTimeoutMs, signal);
     ensureActive(signal);
-    if (!validAddress(address) || !validateOndutyFix(fix)) throw locationFailure();
+    if (!validAddress(address) || !validateOndutyFix(fix, Date.now(), allowZeroCoordinates)) throw locationFailure();
     const latestPermission = await checkForegroundLocationPermission();
     ensureActive(signal);
     if (!latestPermission.precise) throw locationFailure('permission');

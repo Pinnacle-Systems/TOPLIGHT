@@ -1,5 +1,7 @@
 export const LIVE_LOCATION_STALE_MS = 5 * 60 * 1000;
 
+export const hasActiveOnDutySession = employee => employee?.isLive === true;
+
 export const isValidLocationPoint = point =>
     Number.isFinite(Number(point?.latitude)) &&
     Number.isFinite(Number(point?.longitude)) &&
@@ -12,7 +14,6 @@ export const getLocationCaptureTimestamp = point => {
     const raw =
         point?.timeStamp ??
         point?.timestamp ??
-        point?.createdAt ??
         null;
     if (raw == null || raw === '') return null;
 
@@ -34,7 +35,7 @@ export const getLocationStatus = (
     if (!isValidLocationPoint(point)) return 'unavailable';
 
     const captureTimestamp = getLocationCaptureTimestamp(point);
-    if (!captureTimestamp) return 'last-recorded';
+    if (!captureTimestamp || captureTimestamp > now) return 'unavailable';
 
     return now - captureTimestamp <= staleAfterMs ? 'live' : 'last-recorded';
 };
