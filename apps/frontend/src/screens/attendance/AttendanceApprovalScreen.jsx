@@ -36,7 +36,6 @@ import {
     getAttendanceApprovalCounts,
     getPunchDirection,
     normalizeLatestPunchDirection,
-    parsePunchTime,
 } from './attendanceApprovalUtils';
 
 const formatTimeIST = (val) => {
@@ -66,36 +65,6 @@ const formatTimeIST = (val) => {
         return parsed.format('hh:mm A');
     }
     return str;
-};
-
-const formatHumanDuration = (val, totalPunches = 1) => {
-    if (!val || val === '--:--' || val === '-' || val === 'null' || val === 'undefined') {
-        return totalPunches === 0 ? '--' : '0m';
-    }
-    let totalSec = 0;
-    if (typeof val === 'number') {
-        totalSec = val;
-    } else if (typeof val === 'string') {
-        const trimmed = val.trim();
-        if (/[hm]/i.test(trimmed) && !trimmed.includes(':')) return trimmed;
-        const parts = trimmed.split(':').map(Number);
-        if (parts.length === 3) {
-            totalSec = (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
-        } else if (parts.length === 2) {
-            totalSec = (parts[0] || 0) * 3600 + (parts[1] || 0) * 60;
-        } else {
-            const num = Number(trimmed);
-            if (!isNaN(num)) totalSec = num;
-        }
-    }
-    if (totalSec <= 0) return totalPunches === 0 ? '--' : '0m';
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    if (h > 0 && m > 0) return `${h}h ${m}m`;
-    if (h > 0 && m === 0) return `${h}h 0m`;
-    if (m > 0) return `${m}m`;
-    return `${s}s`;
 };
 
 const displayTime = (val) => formatTimeIST(val);
@@ -153,10 +122,8 @@ function AttendanceCard({
             ? theme.colors.warning
             : theme.colors.textMuted;
 
-    const totalPunches = Number(item?.totalPunches ?? punches.length);
     const punchIn = formatTimeIST(item?.punchIn || item?.PUNCHIN || item?.inTime);
     const punchOut = formatTimeIST(item?.punchOut || item?.PUNCHOUT || item?.outTime);
-    const totalTime = formatHumanDuration(item?.totalTimeFormatted || '00:00', totalPunches);
     const phone = item?.phone || item?.mobile || item?.userdata?.phone || item?.userdata?.mobile;
     const displayDate = formatAttendanceDisplayDate(
         item?.dateStr || item?.attDateStr || item?.date || item?.docdate || item?.docDate || item?.createdAt
@@ -193,7 +160,7 @@ function AttendanceCard({
                     </View>
                 </View>
 
-                {/* 2. Compact Metrics Grid: In, Out, Total Worked, Punches */}
+                {/* 2. Compact Metrics Grid: Punch In and Punch Out */}
                 <View style={styles.infoGrid}>
                     <View style={styles.gridRow}>
                         <View style={styles.gridCol}>
@@ -205,14 +172,6 @@ function AttendanceCard({
                             <MaterialCommunityIcons name="clock-out" size={15} color={theme.colors.danger} />
                             <Text style={styles.gridLabel}>Out:</Text>
                             <Text style={styles.gridValue} numberOfLines={1}>{punchOut}</Text>
-                        </View>
-                    </View>
-
-                    <View style={styles.gridRow}>
-                        <View style={styles.gridCol}>
-                            <MaterialCommunityIcons name="timer-outline" size={15} color={theme.colors.brand} />
-                            <Text style={styles.gridLabel}>Worked:</Text>
-                            <Text style={styles.durationText} numberOfLines={1}>{totalTime}</Text>
                         </View>
                     </View>
 
@@ -446,27 +405,6 @@ export default function AttendanceApprovalScreen({ navigation }) {
             }
         });
 
-        // Helper: sum all IN->OUT punch pair durations
-        const calcWorkedFromPunches = (sortedPunches) => {
-            let totalSec = 0;
-            let lastIn = null;
-            for (const p of sortedPunches) {
-                const direction = getPunchDirection(p);
-                const isIn = direction === 1;
-                const isOut = direction === 0;
-                const tSec = parsePunchTime(p.atttime);
-                if (tSec === null) continue;
-                if (isIn) {
-                    lastIn = tSec;
-                } else if (isOut && lastIn !== null) {
-                    const diff = tSec - lastIn;
-                    if (diff > 0) totalSec += diff;
-                    lastIn = null;
-                }
-            }
-            return totalSec;
-        };
-
         const list = Object.values(grouped).map(item => {
             const punches = item.punches || [];
             punches.sort(comparePunches);
@@ -479,14 +417,6 @@ export default function AttendanceApprovalScreen({ navigation }) {
             if (lastOut && (!item.punchOut || item.punchOut === '--:--')) item.punchOut = lastOut.atttime;
             if (!lastOut && (!item.punchOut || item.punchOut === '--:--')) item.punchOut = '--:--';
             item.lastInout = normalizeLatestPunchDirection(item.latestInout);
-            item.totalPunches = punches.length;
-
-            // Calculate worked hours from IN->OUT pairs (not first-punch to last-punch)
-            const workedSec = calcWorkedFromPunches(punches);
-            const wH = Math.floor(workedSec / 3600);
-            const wM = Math.floor((workedSec % 3600) / 60);
-            const wS = workedSec % 60;
-            item.totalTimeFormatted = `${String(wH).padStart(2, '0')}:${String(wM).padStart(2, '0')}:${String(wS).padStart(2, '0')}`;
 
             return item;
         });
@@ -1420,14 +1350,6 @@ const createStyles = theme =>
             fontFamily: theme.fontFamilies.semiBold,
             color: theme.colors.text,
         },
-        durationText: {
-            ...theme.typography.caption,
-            fontSize: theme.fontSizes.xs,
-            fontFamily: theme.fontFamilies.bold,
-            fontWeight: theme.fontWeights.bold,
-            color: theme.colors.brand,
-        },
-
         // Expandable Punch Log
         expandHeader: {
             flexDirection: 'row',

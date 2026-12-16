@@ -162,17 +162,31 @@ function CompactRequestCard({
     const outTime = item?.out_time || item?.outTime;
 
     const inLocationRaw = item?.in_location || item?.inLocation || item?.in_address || item?.inAddress;
+    const hasInLocationText = Boolean(
+        inLocationRaw &&
+        !['null', 'location unavailable'].includes(String(inLocationRaw).trim().toLowerCase())
+    );
     const inLocation =
-        inLocationRaw ||
+        (hasInLocationText ? inLocationRaw : null) ||
         (hasCoordinates ? `Near ${latitude.toFixed(4)}, ${longitude.toFixed(4)}` : null) ||
-        (item?.others && item.others !== 'ONDUTY' ? item.others : null) ||
         'Location unavailable';
 
     const outLocationRaw = item?.out_location || item?.outLocation || item?.out_address || item?.outAddress;
+    const hasOutLocationText = Boolean(
+        outLocationRaw &&
+        !['null', 'location unavailable'].includes(String(outLocationRaw).trim().toLowerCase())
+    );
+    const hasOutTime = Boolean(outTime && String(outTime).trim().toLowerCase() !== 'null');
     const outLocation =
-        (outLocationRaw && outLocationRaw !== 'Location unavailable' && outLocationRaw !== 'null' ? outLocationRaw : null) ||
+        (hasOutLocationText ? outLocationRaw : null) ||
         (hasOutCoordinates ? `Near ${outLatitude.toFixed(4)}, ${outLongitude.toFixed(4)}` : null) ||
-        (item?.inOut === 'OUT' || outTime ? 'Location unavailable' : 'Trip in progress');
+        (item?.inOut === 'OUT' || hasOutTime ? 'Location unavailable' : 'Trip in progress');
+    const hasOutLocation = Boolean(
+        hasOutTime ||
+        hasOutCoordinates ||
+        hasOutLocationText ||
+        item?.inOut === 'OUT'
+    );
 
     const phone =
         item?.userdata?.phone ||
@@ -183,44 +197,6 @@ function CompactRequestCard({
         item?.phone;
 
     const photoUri = getPhotoUri(item?.photo);
-
-    const openInMap = async () => {
-        if (!hasCoordinates) return;
-        const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${latitude},${longitude}`)}`;
-        try {
-            await Linking.openURL(url);
-        } catch (error) {
-            recordNewRelicErrorEvent('OndutyApprovalScreen.RequestCard.openInMap', error);
-            showMessage({
-                message: 'Unable to open map',
-                description: error?.message || 'Please try again.',
-                type: 'danger',
-            });
-        }
-    };
-
-    const openOutMap = async () => {
-        if (!hasOutCoordinates) return;
-        const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${outLatitude},${outLongitude}`)}`;
-        try {
-            await Linking.openURL(url);
-        } catch (error) {
-            recordNewRelicErrorEvent('OndutyApprovalScreen.RequestCard.openOutMap', error);
-            showMessage({
-                message: 'Unable to open map',
-                description: error?.message || 'Please try again.',
-                type: 'danger',
-            });
-        }
-    };
-
-    const openMap = () => {
-        if (hasOutCoordinates) {
-            openOutMap();
-        } else if (hasCoordinates) {
-            openInMap();
-        }
-    };
 
     const callEmployee = async () => {
         const number = String(phone || '').replace(/[^\d+]/g, '');
@@ -296,6 +272,41 @@ function CompactRequestCard({
                         </View>
                     </View>
 
+                    <View style={styles.addressSection}>
+                        <View style={styles.addressList}>
+                            <View style={styles.addressRow}>
+                                <View style={styles.locBadgeIn}>
+                                    <MaterialCommunityIcons name="map-marker" size={13} color="#FFFFFF" />
+                                </View>
+                                <View style={styles.addressTextContainer}>
+                                    <Text style={styles.addressLabel}>In Location</Text>
+                                    <Text style={[
+                                        styles.addressValue,
+                                        !hasInLocationText && !hasCoordinates && styles.addressValueMuted,
+                                    ]}>
+                                        {inLocation}
+                                    </Text>
+                                </View>
+                            </View>
+
+                            {hasOutLocation && (
+                                <View style={styles.addressRow}>
+                                    <View style={[styles.locBadgeOut, !hasOutTime && styles.locBadgeOutPending]}>
+                                        <MaterialCommunityIcons name="map-marker" size={13} color="#FFFFFF" />
+                                    </View>
+                                    <View style={styles.addressTextContainer}>
+                                        <Text style={styles.addressLabel}>Out Location</Text>
+                                        <Text style={[
+                                            styles.addressValue,
+                                            !hasOutLocationText && !hasOutCoordinates && styles.addressValueMuted,
+                                        ]}>
+                                            {outLocation}
+                                        </Text>
+                                    </View>
+                                </View>
+                            )}
+                        </View>
+                    </View>
 
                     {/* Reason snippet */}
                     {!!item?.others && item.others !== 'ONDUTY' && (
