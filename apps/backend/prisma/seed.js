@@ -47,6 +47,7 @@ async function main() {
     'logs',
     'report',
     'm_permission',
+    'onduty_report'
   ];
   const existingAdminPages = await prisma_Connector.role_on_page.findMany({
     where: { role_name: 'ADMIN@TLT' },
