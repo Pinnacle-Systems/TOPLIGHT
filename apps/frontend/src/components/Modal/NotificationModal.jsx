@@ -136,12 +136,17 @@ export default function NotificationModal({
         const normalizedLiveGroup = liveGroup === 'att' ? 'attendance' : liveGroup;
         if (liveDocId && (allowedGroups.length === 0 || allowedGroups.includes(normalizedLiveGroup))) {
             setlivedata_man(prev => {
-                const exists = prev.some(item => (item.docid || item.docId) === liveDocId);
+                const exists = prev.some(item => {
+                    const itemDocId = item?.docid || item?.docId;
+                    let itemGroup = String(item?.group || '').toLowerCase();
+                    if (itemGroup === 'att') itemGroup = 'attendance';
+                    return itemDocId === liveDocId && itemGroup === normalizedLiveGroup;
+                });
                 if (!exists) return [...prev, livedata.data];
                 return prev;
             });
         }
-    }, [livedata?.data?.docid, livedata?.data?.docId, livedata?.data?.group, allowedGroups]);
+    }, [livedata?.data, livedata?.data?.docid, livedata?.data?.docId, livedata?.data?.group, allowedGroups]);
 
     // Deduplicated merged notifications list — filtered by user's allowed approval pages
     const mergedData = useMemo(() => {
@@ -149,16 +154,16 @@ export default function NotificationModal({
         const seen = new Set();
         return all
             .filter(item => {
-                const docid = String(item?.docid || item?.docId || item?.id || '').trim();
-                if (!docid) return true;
-                if (seen.has(docid)) return false;
-                seen.add(docid);
-                return true;
-            })
-            .filter(item => {
                 let grp = String(item?.group || '').toLowerCase();
                 if (grp === 'att') grp = 'attendance';
-                return allowedGroups.includes(grp);
+                if (!allowedGroups.includes(grp)) return false;
+
+                const docid = String(item?.docid || item?.docId || item?.id || '').trim();
+                if (!docid) return true;
+                const dedupeKey = `${grp}:${docid}`;
+                if (seen.has(dedupeKey)) return false;
+                seen.add(dedupeKey);
+                return true;
             })
             .sort((a, b) => {
                 const dateA = moment(a.createdAt || a.docdate || a.docDate || 0);

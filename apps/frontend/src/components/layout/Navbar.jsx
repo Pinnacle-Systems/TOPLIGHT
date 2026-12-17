@@ -65,7 +65,7 @@ export default function Navbar({ openSidebar, setopenSidebar }) {
       isAdmin === true ||
       String(level || '').toLowerCase() === 'hr'
     )
-      return ['leave', 'permission', 'onduty', 'attendance'];
+      return ['onduty', 'attendance'];
     if (!rolesOnPage || !Array.isArray(rolesOnPage) || rolesOnPage.length === 0)
       return [];
     const links = rolesOnPage

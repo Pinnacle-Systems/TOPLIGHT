@@ -1,5 +1,11 @@
 ﻿import { prisma_Connector } from "../config/prismaConfig.js";
 import { mapPermission, mapLeave, mapOnduty } from "../utils/responseMapper.js";
+import {
+    normalizePrismaLeaveEntry,
+    normalizePrismaOnDuty,
+    normalizePrismaPermissionEntry,
+    toSnakeCaseFields,
+} from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
 import { getConnection } from "../constants/dbConnection.js";
 import {
@@ -29,44 +35,44 @@ export async function getPermissionRequest(req, res) {
         }
 
         const canViewCompanyOnduties = canViewAllEmployees;
-        const mappedEmployeeWhere = { userId: { in: employeeIds } };
-        const result = await prisma_Connector?.permissionEntry?.findMany({
+        const mappedEmployeeWhere = { user_id: { in: employeeIds } };
+        const result = await prisma_Connector?.permission_entry?.findMany({
             where: {
-                compCode: COMPCODE,
-                approvalStatus: 'pending',
+                comp_code: COMPCODE,
+                approval_status: 'pending',
                 create: 1,
                 ...mappedEmployeeWhere,
             },
             include: {
-                userData: { select: { email: true, userName: true, idCard: true } },
-                categoryData: { select: { id: true, name: true, pType: true } },
+                user_data: { select: { email: true, user_name: true, id_card: true } },
+                category_data: { select: { id: true, name: true, p_type: true } },
             },
         });
 
-        const result_Leave = await prisma_Connector?.leaveEntry?.findMany({
+        const result_Leave = await prisma_Connector?.leave_entry?.findMany({
             where: {
-                compCode: COMPCODE,
-                approvalStatus: 'pending',
+                comp_code: COMPCODE,
+                approval_status: 'pending',
                 create: 1,
                 ...mappedEmployeeWhere,
             },
             include: {
-                userData: { select: { email: true, userName: true, idCard: true } },
-                categoryData: { select: { id: true, name: true, pType: true } },
+                user_data: { select: { email: true, user_name: true, id_card: true } },
+                category_data: { select: { id: true, name: true, p_type: true } },
             },
         });
 
         const ondutyWhere = {
-            compCode: COMPCODE,
-            approvalStatus: 'pending',
+            comp_code: COMPCODE,
+            approval_status: 'pending',
             create: 1,
             ...(canViewCompanyOnduties ? {} : mappedEmployeeWhere),
         };
-        const onduty_request = await prisma_Connector?.onduty?.findMany({
+        const onduty_request = await prisma_Connector?.on_duty?.findMany({
             where: ondutyWhere,
             include: {
-                userData: { select: { email: true, userName: true, idCard: true } },
-                categoryData: { select: { id: true, name: true } },
+                user_data: { select: { email: true, user_name: true, id_card: true } },
+                category_data: { select: { id: true, name: true } },
             },
         });
 
@@ -88,9 +94,9 @@ export async function getPermissionRequest(req, res) {
             await conn?.close();
         }
 
-        const mappedPermission = (result || []).map(mapPermission);
-        const mappedLeave = (result_Leave || []).map(mapLeave);
-        const mappedOnduty = (onduty_request || []).map(mapOnduty);
+        const mappedPermission = (result || []).map(entry => mapPermission(normalizePrismaPermissionEntry(entry)));
+        const mappedLeave = (result_Leave || []).map(entry => mapLeave(normalizePrismaLeaveEntry(entry)));
+        const mappedOnduty = (onduty_request || []).map(entry => mapOnduty(normalizePrismaOnDuty(entry)));
 
         return res.json({ statusCode: 0, data: [...mappedPermission, ...mappedLeave, ...mappedOnduty, ...mappedAttendance] });
     } catch (err) {
@@ -101,27 +107,11 @@ export async function getPermissionRequest(req, res) {
 }
 
 
-export async function getDocId(req, res) {
-    console.log(req);
-
-    try {
-        const result = await (prisma_Connector.permissionDocId || prisma_Connector.permissionDocID).findFirst({})
-        res.json({ status: 1, data: result })
-    }
-    catch (err) {
-        logServiceError('NotificationService:getDocId', err, req);
-        console.log(err);
-    }
-
-}
-
-
-
 export async function requestPermission(req, res) {
     const data = req?.body?.data
     try {
-        const result = await prisma_Connector.permissionEntry.create({ data: data })
-        res.json({ status: 1, data: result })
+        const result = await prisma_Connector.permission_entry.create({ data: toSnakeCaseFields(data) })
+        res.json({ status: 1, data: normalizePrismaPermissionEntry(result) })
     }
     catch (err) {
         logServiceError('NotificationService:requestPermission', err, req);
@@ -133,7 +123,6 @@ export async function requestPermission(req, res) {
 
 // ── Standard Descriptive Aliases ─────────────────────────────────────────────
 export const getPendingApprovalRequests = getPermissionRequest;
-export const getPermissionDocId = getDocId;
 export const submitPermissionRequest = requestPermission;
 
 

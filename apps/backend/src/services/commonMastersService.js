@@ -2,6 +2,23 @@ import { prisma_Connector } from "../config/prismaConfig.js";
 import { getConnection } from "../constants/dbConnection.js";
 import bcrypt from "bcryptjs";
 import { mapUser } from "../utils/responseMapper.js";
+import {
+    normalizePrismaCompany,
+    normalizePrismaLeaveEntry,
+    normalizePrismaLocation,
+    normalizePrismaOnDuty,
+    normalizePrismaOnDutyMaster,
+    normalizePrismaPermissionEntry,
+    normalizePrismaPermissionMaster,
+    normalizePrismaRole,
+    normalizePrismaRolePage,
+    normalizePrismaSettings,
+    normalizePrismaTracker,
+    normalizePrismaUser,
+    normalizePrismaUserLog,
+    normalizePrismaVehicleKm,
+    toSnakeCaseFields,
+} from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
 
 
@@ -110,42 +127,65 @@ GROUP BY C.COMPCODE`
         await connection.close()
     }
 }
-const getModel = (t) => {
-    if (!t) return null;
-    return prisma_Connector?.[t] ||
-           prisma_Connector?.[t.charAt(0).toLowerCase() + t.slice(1)] ||
-           prisma_Connector?.[t.charAt(0).toUpperCase() + t.slice(1)];
+const modelAliases = {
+    onduty: "on_duty",
+    onduty_master: "on_duty_master",
+    vechilekm: "vechile_km",
 };
 
-// Helper function to map where/data objects from frontend names to schema names
+const getModelName = (table) => {
+    if (!table) return null;
+    const snakeCaseName = String(table)
+        .trim()
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .toLowerCase();
+    return modelAliases[snakeCaseName] || snakeCaseName;
+};
+
+const getModel = (table) => {
+    const modelName = getModelName(table);
+    return modelName ? prisma_Connector?.[modelName] : null;
+};
+
+const normalizeModelResult = (table, result) => {
+    const normalizers = {
+        company_code: normalizePrismaCompany,
+        leave_entry: normalizePrismaLeaveEntry,
+        location: normalizePrismaLocation,
+        on_duty: normalizePrismaOnDuty,
+        on_duty_master: normalizePrismaOnDutyMaster,
+        permission_entry: normalizePrismaPermissionEntry,
+        permission_master: normalizePrismaPermissionMaster,
+        role: normalizePrismaRole,
+        role_on_page: normalizePrismaRolePage,
+        settings: normalizePrismaSettings,
+        trackers: normalizePrismaTracker,
+        user: normalizePrismaUser,
+        user_log: normalizePrismaUserLog,
+        vechile_km: normalizePrismaVehicleKm,
+    };
+    const normalize = normalizers[getModelName(table)];
+    return normalize ? normalize(result) : result;
+};
+
 function mapPayloadFields(obj) {
     if (!obj || typeof obj !== 'object') return obj;
     const mapped = { ...obj };
-    if ('COMPCODE' in mapped) {
-        mapped.compCode = mapped.COMPCODE;
-        delete mapped.COMPCODE;
+    const aliases = {
+        COMPCODE: "compCode",
+        Idcard: "idCard",
+        idcard: "idCard",
+        username: "userName",
+        ptype: "pType",
+        GCOMP: "gComp",
+    };
+    for (const [source, target] of Object.entries(aliases)) {
+        if (source in mapped) {
+            mapped[target] = mapped[source];
+            delete mapped[source];
+        }
     }
-    if ('Idcard' in mapped) {
-        mapped.idCard = mapped.Idcard;
-        delete mapped.Idcard;
-    }
-    if ('idcard' in mapped) {
-        mapped.idCard = mapped.idcard;
-        delete mapped.idcard;
-    }
-    if ('username' in mapped) {
-        mapped.userName = mapped.username;
-        delete mapped.username;
-    }
-    if ('ptype' in mapped) {
-        mapped.pType = mapped.ptype;
-        delete mapped.ptype;
-    }
-    if ('GCOMP' in mapped) {
-        mapped.gComp = mapped.GCOMP;
-        delete mapped.GCOMP;
-    }
-    return mapped;
+    return toSnakeCaseFields(mapped);
 }
 
 export async function delete_Common_Data(req, res) {
@@ -156,13 +196,15 @@ export async function delete_Common_Data(req, res) {
 
     try {
         if (table && String(table).toLowerCase() === 'user') {
-            const rawId = where.id || where.userId || req?.body?.where?.id;
+            const rawId = where.id || where.user_id || req?.body?.where?.id;
             const userId = Number(rawId);
             if (!userId) {
                 return res.json({ status: 0, message: "Invalid user ID" });
             }
 
-            const userRecord = await prisma_Connector.user.findUnique({ where: { id: userId } });
+            const userRecord = normalizePrismaUser(await prisma_Connector.user.findUnique({
+                where: { id: userId },
+            }));
             if (!userRecord) {
                 return res.json({ status: 0, message: "User not found" });
             }
@@ -171,35 +213,39 @@ export async function delete_Common_Data(req, res) {
 
                 // Remove company allocations and settings for this user's idCard
                 if (userRecord.idCard) {
-                    await prisma_Connector.companyCode.deleteMany({
-                        where: { idCard: userRecord.idCard }
+                    await prisma_Connector.company_code.deleteMany({
+                        where: { id_card: userRecord.idCard }
                     }).catch(() => {});
                     await prisma_Connector.settings.deleteMany({
-                        where: { userId: userRecord.idCard }
+                        where: { user_id: userRecord.idCard }
                     }).catch(() => {});
                 }
 
                 // Attempt hard delete
                 const result = await prisma_Connector.user.delete({ where: { id: userId } });
-                return res.json({ status: 1, data: result, message: "User deleted successfully" });
+                return res.json({
+                    status: 1,
+                    data: normalizePrismaUser(result),
+                    message: "User deleted successfully",
+                });
             } catch (deleteErr) {
         logServiceError('CommonMastersService:delete_Common_Data', deleteErr, req);
                 console.warn('[delete_Common_Data] User hard delete failed, executing soft-delete:', deleteErr?.message);
-                const result = await prisma_Connector.user.update({
+                const result = normalizePrismaUser(await prisma_Connector.user.update({
                     where: { id: userId },
                     data: {
                         active: false,
-                        userName: `${userRecord.userName}_deleted_${Date.now()}`
+                        user_name: `${userRecord.userName}_deleted_${Date.now()}`
                     }
-                });
+                }));
                 return res.json({ status: 1, data: result, message: "User deleted successfully" });
             }
         }
 
         const model = getModel(table);
-        const queryWhere = onlywhere ? { ...where } : { compCode: COMPCODE, ...where };
+        const queryWhere = onlywhere ? { ...where } : { comp_code: COMPCODE, ...where };
         const result = await model?.delete({ where: queryWhere });
-        res.json({ status: 1, data: result });
+        res.json({ status: 1, data: normalizeModelResult(table, result) });
     }
     catch (err) {
         logServiceError('CommonMastersService:delete_Common_Data', err, req);
@@ -228,8 +274,8 @@ export async function Update_Common_Data_prisma(req, res) {
         const userTargetIdCard = data?.idCard || data?.Idcard;
         const userTargetGComp = data?.gComp || data?.GCOMP || COMPCODE;
         
-        const delete_succesued = await prisma_Connector?.companyCode?.deleteMany({
-            where: { idCard: userTargetIdCard, gComp: userTargetGComp }
+        const delete_succesued = await prisma_Connector?.company_code?.deleteMany({
+            where: { id_card: userTargetIdCard, g_comp: userTargetGComp }
         });
 
         if (delete_succesued?.count > 0 || delete_succesued?.count == 0) {
@@ -237,25 +283,25 @@ export async function Update_Common_Data_prisma(req, res) {
                 const { GCOMP, gComp, user_updation, Compcodes, Companies, Idcard, idcard, username, otpemail, ...reset } = data;
                 
                 const normalizedCompanies = Array.isArray(Comp_data) ? Comp_data.map(item => ({
-                    companyCode: item.companyCode,
-                    companyId: String(item.companyid || item.companyId || ''),
-                    gComp: item.GCOMP || item.gComp || userTargetGComp
+                    company_code: item.companyCode,
+                    company_id: String(item.companyid || item.companyId || ''),
+                    g_comp: item.GCOMP || item.gComp || userTargetGComp
                 })) : [];
 
                 const userUpdateData = {
-                    ...reset,
-                    ...(userTargetIdCard ? { idCard: userTargetIdCard } : {}),
-                    ...(username ? { userName: username } : {}),
-                    ...(otpemail ? { otpEmail: otpemail } : {}),
+                    ...mapPayloadFields(reset),
+                    ...(userTargetIdCard ? { id_card: userTargetIdCard } : {}),
+                    ...(username ? { user_name: username } : {}),
+                    ...(otpemail ? { otp_email: otpemail } : {}),
                     companies: { create: normalizedCompanies }
                 };
 
-                const queryWhere = onlywhere ? { ...where } : { compCode: COMPCODE, ...where };
+                const queryWhere = onlywhere ? { ...where } : { comp_code: COMPCODE, ...where };
                 const model = getModel(table);
-                const result = await model?.update({
+                const result = normalizePrismaUser(await model?.update({
                     data: userUpdateData,
                     where: queryWhere
-                });
+                }));
 
                 res.json({ status: 1, data: mapUser(result) });
             }
@@ -269,14 +315,14 @@ export async function Update_Common_Data_prisma(req, res) {
         try {
             const model = getModel(table);
             const mappedData = mapPayloadFields(data);
-            const queryWhere = onlywhere ? { ...where } : { compCode: COMPCODE, ...where };
+            const queryWhere = onlywhere ? { ...where } : { comp_code: COMPCODE, ...where };
             const result = await model?.update({
                 data: mappedData,
                 where: queryWhere
             });
 
-            // Map response back if user table or contains user fields
-            const responseData = (table?.toLowerCase() === 'user') ? mapUser(result) : result;
+            const normalizedResult = normalizeModelResult(table, result);
+            const responseData = (getModelName(table) === 'user') ? mapUser(normalizedResult) : normalizedResult;
             res.json({ status: 1, data: responseData });
         }
         catch (err) {

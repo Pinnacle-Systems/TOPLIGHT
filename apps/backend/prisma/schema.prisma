@@ -14,293 +14,298 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Settings {
-  settingId    Int      @id @default(autoincrement())
-  userId       String   @unique
-  user         User     @relation(fields: [userId], references: [idCard])
+model settings {
+  setting_id   Int      @id @default(autoincrement())
+  user_id      String   @unique
+  user         user     @relation(fields: [user_id], references: [id_card])
   notification Boolean?
-  bioMatrics   Boolean?
-  compCode     String?
+  bio_matrics  Boolean?
+  comp_code    String?
 }
-
 
 //Used
-model User {
-  id                          Int                   @id @default(autoincrement())
-  userName                    String                @unique
-  pic                         String?
-  email                       String?
-  otpEmail                    String?
-  approval                    String                @default("HOD")
-  password                    String?
-  idCard                      String?               @unique
-  role                        Role?                 @relation(fields: [roleId], references: [name], onDelete: SetNull)
-  roleId                      String?
-  otp                         String?
-  hod                         String?
-  hr                          String?
-  level                       String                @default("user")
-  permission                  PermissionEntry[]
-  createdAt                   DateTime?             @default(now())
-  active                      Boolean               @default(true)
-  companies                   CompanyCode[]
-  isAllParty                  Boolean               @default(false)
-  isAdmin                     Boolean               @default(false)
-  fcm                         String?               @default("")
-  permissionEntry             PermissionEntry[]     @relation("PermissionHod")
-  permissionEntryCreateUser   PermissionEntry[]     @relation("create_User")
-  permissionEntryModifiedUser PermissionEntry[]     @relation("modified_User")
-  permissionEntryUser         PermissionEntry[]     @relation("User")
+model user {
+  id                             Int                @id @default(autoincrement())
+  user_name                      String             @unique
+  pic                            String?
+  email                          String?
+  otp_email                      String?
+  approval                       String             @default("HOD")
+  password                       String?
+  id_card                        String?            @unique
+  role                           role?              @relation(fields: [role_id], references: [name], onDelete: SetNull)
+  role_id                        String?
+  otp                            String?
+  hod                            String?
+  hr                             String?
+  level                          String             @default("user")
+  permission                     permission_entry[]
+  created_at                     DateTime?          @default(now())
+  active                         Boolean            @default(true)
+  companies                      company_code[]
+  is_all_party                   Boolean            @default(false)
+  is_admin                       Boolean            @default(false)
+  fcm                            String?            @default("")
+  permission_entry               permission_entry[] @relation("PermissionHod")
+  permission_entry_create_user   permission_entry[] @relation("create_User")
+  permission_entry_modified_user permission_entry[] @relation("modified_User")
+  permission_entry_user          permission_entry[] @relation("User")
 
-  leaveEntry LeaveEntry[] @relation("leave_created_by")
+  leave_entry leave_entry[] @relation("leave_created_by")
 
-  leaveEntryModified LeaveEntry[] @relation("leave_modified_by")
+  leave_entry_modified leave_entry[] @relation("leave_modified_by")
 
-  leaveEntryHod LeaveEntry[] @relation("LeaveHod")
+  leave_entry_hod leave_entry[] @relation("LeaveHod")
 
-  leaveEntryUser LeaveEntry[] @relation("LeaveUser")
+  leave_entry_user leave_entry[] @relation("LeaveUser")
 
-  onDuty Onduty[] @relation("User")
+  on_duty on_duty[] @relation("User")
 
-  ondutyCreate Onduty[] @relation("create_User")
+  onduty_create on_duty[] @relation("create_User")
 
-  ondutyModify Onduty[] @relation("modified_User")
+  onduty_modify on_duty[] @relation("modified_User")
 
-  settings Settings[]
+  settings settings[]
 }
 
-model Onduty {
-  id             Int           @id @default(autoincrement())
-  docId          String        @unique @db.VarChar(50)
-  docDate        DateTime      @default(now())
-  idCard         String        @db.VarChar(200)
-  empName        String?       @db.VarChar(100)
-  hod            String?
-  hr             String?
-  startVehicleKm String?
-  endVehicleKm   String?
-  approvalStatus String        @default("pending")
-  userId         String?
-  others         String?
-  userData       User?         @relation("User", fields: [userId], references: [idCard], onDelete: Cascade)
-  group          String        @default("onduty")
-  inTime         String?
-  outTime        String?
-  inOut          String        @default("IN")
-  photo          String?
-  rejectReason   String?
-  compCode       String
-  updatedOn      DateTime?
-  inLocation     String?
-  inLatitude     String?
-  inLongtiude    String?
-  inAddress      String?       @db.Text
-  vehicleNo      String?
-  bunk           String?
-  startKm        String?
-  endKm          String?
-  outLocation    String?
-  outLatitude    String?
-  outLongtiude   String?
-  outAddress     String?       @db.Text
-  toOnduty       Boolean       @default(false)
-  createdBy      String?
-  createdByUser  User?         @relation("create_User", fields: [createdBy], references: [idCard], onDelete: Cascade)
-  modifiedBy     String?
-  modifiedByUser User?         @relation("modified_User", fields: [modifiedBy], references: [idCard], onDelete: Cascade)
-  rejectBy       String?       @default("")
-  approvedBy     String?       @default("")
-  create         Int           @default(0)
-  update         Int           @default(0)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @default(now())
-  category       Int?          @default(1)
-  categoryData   OndutyMaster? @relation(fields: [category], references: [id])
+model on_duty {
+  id               Int             @id @default(autoincrement())
+  doc_id           String          @unique @db.VarChar(50)
+  doc_date         DateTime        @default(now())
+  id_card          String          @db.VarChar(200)
+  emp_name         String?         @db.VarChar(100)
+  hod              String?
+  hr               String?
+  start_vehicle_km String?
+  end_vehicle_km   String?
+  approval_status  String          @default("pending")
+  user_id          String?
+  others           String?
+  user_data        user?           @relation("User", fields: [user_id], references: [id_card], onDelete: Cascade)
+  group            String          @default("onduty")
+  in_time          String?
+  out_time         String?
+  in_out           String          @default("IN")
+  photo            String?
+  reject_reason    String?
+  comp_code        String
+  updated_on       DateTime?
+  in_location      String?
+  in_latitude      String?
+  in_longtiude     String?
+  in_address       String?         @db.Text
+  vehicle_no       String?
+  bunk             String?
+  start_km         String?
+  end_km           String?
+  out_location     String?
+  out_latitude     String?
+  out_longtiude    String?
+  out_address      String?         @db.Text
+  to_onduty        Boolean         @default(false)
+  created_by       String?
+  created_by_user  user?           @relation("create_User", fields: [created_by], references: [id_card], onDelete: Cascade)
+  modified_by      String?
+  modified_by_user user?           @relation("modified_User", fields: [modified_by], references: [id_card], onDelete: Cascade)
+  reject_by        String?         @default("")
+  approved_by      String?         @default("")
+  create           Int             @default(0)
+  update           Int             @default(0)
+  created_at       DateTime        @default(now())
+  updated_at       DateTime        @default(now())
+  category         Int?            @default(1)
+  category_data    on_duty_master? @relation(fields: [category], references: [id])
   //  OndutyMaster OndutyMaster[] @relation("onduty_Category")
-
-  @@map("Onduty")
 }
 
+model onduty_oracle_sync_outbox {
+  id            Int       @id @default(autoincrement())
+  doc_id        String    @db.VarChar(50)
+  comp_code     String    @db.VarChar(191)
+  kind          String    @db.VarChar(20)
+  payload       Json?
+  status        String    @default("pending") @db.VarChar(20)
+  attempt_count Int       @default(0)
+  next_retry_at DateTime  @default(now())
+  last_error    String?   @db.Text
+  synced_at     DateTime?
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+
+  @@index([status, next_retry_at, id])
+  @@index([doc_id, comp_code, id])
+}
 
 //used 
 
-model CompanyCode {
-  id          Int     @id @default(autoincrement())
-  idCard      String
-  companyCode String
-  gComp       String?
-  user        User    @relation(fields: [idCard], references: [idCard], onDelete: Cascade)
-  companyId   String
+model company_code {
+  id           Int     @id @default(autoincrement())
+  id_card      String
+  company_code String
+  g_comp       String?
+  user         user    @relation(fields: [id_card], references: [id_card], onDelete: Cascade)
+  company_id   String
 
-  @@index([idCard])
+  @@index([id_card])
 }
 
-model UserLog {
+model user_log {
+  id          Int      @id @default(autoincrement())
+  user        String?
+  mobile_name String?
+  date        DateTime @default(now())
+  mobile_ip   String?
+  type        String
+  id_card     String?
+  comp_code   String?
+}
+
+model permission_master {
+  id               Int                @id @default(autoincrement())
+  name             String
+  active           String
+  p_type           String?
+  comp_code        String             @default("null")
+  permission_entry permission_entry[] @relation("permision_Category")
+
+  leave_entry leave_entry[] @relation("leave_Category")
+}
+
+model on_duty_master {
+  id        Int       @id @default(autoincrement())
+  name      String
+  active    String
+  comp_code String    @default("null")
+  on_duty   on_duty[]
+}
+
+model location {
   id         Int      @id @default(autoincrement())
-  user       String?
-  mobileName String?
-  date       DateTime @default(now())
-  mobileIp   String?
-  type       String
-  idCard     String?
-  compCode   String?
+  latitude   Float
+  longitude  Float
+  time_stamp BigInt
+  accuracy   Float?
+  speed      Float?
+  bearing    Float?
+  altitude   Float?
+  provider   String?
+  comp_code  String?
+  user_id    String?
+  doc_id     String?
+  address    String?  @db.Text
+  created_at DateTime @default(now())
 }
 
-model PermissionDocId {
-  id    Int @id @default(autoincrement())
-  count Int
+model permission_entry {
+  id               Int               @id @default(autoincrement())
+  created_on       DateTime          @default(now())
+  created_by       String
+  created_by_user  user              @relation("create_User", fields: [created_by], references: [id_card], onDelete: Cascade)
+  modified_by      String
+  modified_by_user user              @relation("modified_User", fields: [modified_by], references: [id_card], onDelete: Cascade)
+  modified_on      DateTime?         @default(now())
+  group            String            @default("Permission")
+  is_cancelled     Boolean           @default(false)
+  user_id          String
+  comp_code        String
+  doc_id           String            @unique
+  doc_date         DateTime
+  f_time           String
+  t_time           String
+  total_hrs        String
+  mobile           String?
+  create           Int               @default(0)
+  update           Int               @default(0)
+  approved_by      String?           @default("")
+  reject_by        String?           @default("")
+  permission_id    String            @default(uuid())
+  user_name        String?           @default("")
+  reason           String?
+  approval_status  String            @default("pending")
+  hod              String
+  hr               String?
+  category         Int               @default(1)
+  category_data    permission_master @relation("permision_Category", fields: [category], references: [id])
+  hod_id           user              @relation("PermissionHod", fields: [hod], references: [id_card], onDelete: Cascade)
+  user_data        user              @relation("User", fields: [user_id], references: [id_card], onDelete: Cascade)
+  user             user[]
+  reject_reason    String?
 }
 
-model PermissionMaster {
-  id              Int               @id @default(autoincrement())
-  name            String
-  active          String
-  pType           String?
-  compCode        String            @default("null")
-  permissionEntry PermissionEntry[] @relation("permision_Category")
-
-  leaveEntry LeaveEntry[] @relation("leave_Category")
-
+model trackers {
+  id         Int     @id @default(autoincrement())
+  user_id    String? @unique
+  is_live    Boolean @default(false)
+  comp_code  String?
+  doc_id     String? @unique
+  emp_name   String?
+  end_doc_id String?
 }
 
-model OndutyMaster {
-  id       Int      @id @default(autoincrement())
-  name     String
-  active   String
-  compCode String   @default("null")
-  onDuty   Onduty[]
+model vechile_km {
+  id         Int     @id @default(autoincrement())
+  vehicle_no String? @unique
+  comp_code  String?
+  km         String?
 }
 
-model Location {
-  id        Int      @id @default(autoincrement())
-  latitude  Float
-  longitude Float
-  timeStamp BigInt
-  accuracy  Float?
-  speed     Float?
-  bearing   Float?
-  altitude  Float?
-  provider  String?
-  compCode  String?
-  userId    String?
-  docId     String?
-  address   String?  @db.Text
-  createdAt DateTime @default(now())
-
-  @@map("Location")
+model leave_entry {
+  id               Int               @id @default(autoincrement())
+  created_on       DateTime          @default(now())
+  created_by       String
+  created_by_user  user              @relation("leave_created_by", fields: [created_by], references: [id_card], onDelete: Cascade)
+  modified_by      String
+  modified_by_user user              @relation("leave_modified_by", fields: [modified_by], references: [id_card], onDelete: Cascade)
+  modified_on      DateTime?         @default(now())
+  is_cancelled     Boolean           @default(false)
+  user_id          String
+  comp_code        String
+  group            String            @default("Leave")
+  fin_year         String
+  doc_id           String            @unique
+  doc_date         DateTime
+  from_date        DateTime
+  to_date          DateTime
+  total_days       Float
+  hr               String?
+  l_type           String?
+  fl_type          String?
+  tl_type          String?
+  mobile           String?
+  reason           String?
+  approval_status  String            @default("pending")
+  approved_by      String?           @default("")
+  reject_by        String?           @default("")
+  hod              String
+  hod_id           user              @relation("LeaveHod", fields: [hod], references: [id_card], onDelete: Cascade)
+  user_data        user              @relation("LeaveUser", fields: [user_id], references: [id_card], onDelete: Cascade)
+  leave_id         String            @default(uuid())
+  create           Int               @default(0)
+  emp_name         String?
+  update           Int               @default(0)
+  category_data    permission_master @relation("leave_Category", fields: [category], references: [id])
+  category         Int               @default(1)
 }
 
-model PermissionEntry {
-  id             Int              @id @default(autoincrement())
-  createdOn      DateTime         @default(now())
-  createdBy      String
-  createdByUser  User             @relation("create_User", fields: [createdBy], references: [idCard], onDelete: Cascade)
-  modifiedBy     String
-  modifiedByUser User             @relation("modified_User", fields: [modifiedBy], references: [idCard], onDelete: Cascade)
-  modifiedOn     DateTime?        @default(now())
-  group          String           @default("Permission")
-  isCancelled    Boolean          @default(false)
-  userId         String
-  compCode       String
-  docId          String           @unique
-  docDate        DateTime
-  fTime          String
-  tTime          String
-  totalHrs       String
-  mobile         String?
-  create         Int              @default(0)
-  update         Int              @default(0)
-  approvedBy     String?          @default("")
-  rejectBy       String?          @default("")
-  permissionId   String           @default(uuid())
-  userName       String?          @default("")
-  reason         String?
-  approvalStatus String           @default("pending")
-  hod            String
-  hr             String?
-  category       Int              @default(1)
-  categoryData   PermissionMaster @relation("permision_Category", fields: [category], references: [id])
-  hodId          User             @relation("PermissionHod", fields: [hod], references: [idCard], onDelete: Cascade)
-  userData       User             @relation("User", fields: [userId], references: [idCard], onDelete: Cascade)
-  user           User[]
-  rejectReason    String?
+model role {
+  id           Int            @id @default(autoincrement())
+  name         String         @unique
+  comp_code    String         @default("")
+  user         user[]
+  role_on_page role_on_page[] @relation("RoleToRoleOnPage")
+  active       String         @default("Yes")
+  default_role Boolean        @default(false)
 }
 
-model Trackers {
-  id       Int     @id @default(autoincrement())
-  userId   String? @unique
-  isLive   Boolean @default(false)
-  compCode String?
-  docId    String? @unique
-  empName  String?
-  endDocId String?
+model role_on_page {
+  id         Int     @id @default(autoincrement())
+  role       role    @relation("RoleToRoleOnPage", fields: [role_name], references: [name], onDelete: Cascade)
+  role_id    Int?
+  role_name  String
+  read       Boolean @default(false)
+  create     Boolean @default(false)
+  edit       Boolean @default(false)
+  link       String
+  delete     Boolean @default(false)
+  is_default Boolean @default(false)
 }
-
-model Vechilekm {
-  id        Int     @id @default(autoincrement())
-  vehicleNo String? @unique
-  compCode  String?
-  km        String?
-}
-
-model LeaveEntry {
-  id             Int              @id @default(autoincrement())
-  createdOn      DateTime         @default(now())
-  createdBy      String
-  createdByUser  User             @relation("leave_created_by", fields: [createdBy], references: [idCard], onDelete: Cascade)
-  modifiedBy     String
-  modifiedByUser User             @relation("leave_modified_by", fields: [modifiedBy], references: [idCard], onDelete: Cascade)
-  modifiedOn     DateTime?        @default(now())
-  isCancelled    Boolean          @default(false)
-  userId         String
-  compCode       String
-  group          String           @default("Leave")
-  finYear        String
-  docId          String           @unique
-  docDate        DateTime
-  fromDate       DateTime
-  toDate         DateTime
-  totalDays      Float
-  hr             String?
-  lType          String?
-  flType         String?
-  tlType         String?
-  mobile         String?
-  reason         String?
-  approvalStatus String           @default("pending")
-  approvedBy     String?          @default("")
-  rejectBy       String?          @default("")
-  hod            String
-  hodId          User             @relation("LeaveHod", fields: [hod], references: [idCard], onDelete: Cascade)
-  userData       User             @relation("LeaveUser", fields: [userId], references: [idCard], onDelete: Cascade)
-  leaveId        String           @default(uuid())
-  create         Int              @default(0)
-  empName        String?
-  update         Int              @default(0)
-  categoryData   PermissionMaster @relation("leave_Category", fields: [category], references: [id])
-  category       Int              @default(1)
-}
-
-model Role {
-  id          Int          @id @default(autoincrement())
-  name        String       @unique
-  compCode    String       @default("")
-  user        User[]
-  roleOnPage  RoleOnPage[] @relation("RoleToRoleOnPage")
-  active      String       @default("Yes")
-  defaultRole Boolean      @default(false)
-}
-
-model RoleOnPage {
-  id        Int     @id @default(autoincrement())
-  role      Role    @relation("RoleToRoleOnPage", fields: [roleName], references: [name], onDelete: Cascade)
-  roleId    Int?
-  roleName  String
-  read      Boolean @default(false)
-  create    Boolean @default(false)
-  edit      Boolean @default(false)
-  link      String
-  delete    Boolean @default(false)
-  isDefault Boolean @default(false)
-}
-

@@ -210,8 +210,8 @@ export function useOndutySubmit({
             const activeSession = activeSessionQuery.data?.data;
             if (activeSession?.docid && activeSession?.inout === 'IN') {
                 showMessage({
-                    message: 'Active OnDuty Found',
-                    description: 'Your active OnDuty session is being loaded.',
+                    message: 'Incomplete OnDuty Session',
+                    description: `Session ${activeSession.docid} is still checked in. Check it out before starting another onduty cycle.`,
                     type: 'warning',
                 });
                 return;
@@ -222,13 +222,24 @@ export function useOndutySubmit({
             if (latestDocQuery?.error) {
                 recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.refetchDocId', latestDocQuery.error);
             }
+            if (latestDocQuery.data?.data?.activeSession) {
+                showMessage({
+                    message: 'Incomplete OnDuty Session',
+                    description: `Session ${latestDocQuery.data.data.docId} is still checked in. Check it out before starting another attendance cycle.`,
+                    type: 'warning',
+                });
+                await refetchIn();
+                return;
+            }
             if (latestDocQuery.error || latestDocQuery.data?.status !== 1 || !latestDocQuery.data?.data?.count) {
                 showMessage({ message: 'Data Fetch Failed', description: 'Unable to obtain the OnDuty document number.', type: 'danger' });
                 return;
             }
             const latestCount = latestDocQuery.data.data.count;
             const paddedCount = String(latestCount).padStart(6, '0');
-            const finalDocId = `${UserSelect?.GCOMPCODE}/OND-${paddedCount}`;
+            const finalDocId = latestDocQuery.data.data.docId ||
+                latestDocQuery.data.data.docid ||
+                `${UserSelect?.GCOMPCODE}/OND-${paddedCount}`;
 
             ensureAttempt();
             let coords;
@@ -360,17 +371,18 @@ export function useOndutySubmit({
 
             } else if (data?.message === LOCATION_ERROR) {
                 showLocationFailure(locationFailure(), compressedPhotoUri);
-            } else if (data?.message?.includes('active on-duty session')) {
+            } else if (/active on-duty session|still checked in/i.test(data?.message || '')) {
+                const activeDocId = data?.data?.docId || data?.docId;
                 Alert.alert(
                     'Active Session Found',
                     data?.message || 'You already have an active OnDuty session.',
                     [
                         { text: 'Cancel', style: 'cancel' },
                         {
-                            text: 'Close Old Session',
+                            text: 'Check Out Previous Session',
                             onPress: () => {
-                                if (data?.docid) {
-                                    handleSubmitOUT({ overrideDocId: data.docid });
+                                if (activeDocId) {
+                                    handleSubmitOUT({ overrideDocId: activeDocId });
                                 } else {
                                     Alert.alert('Error', 'Cannot find the old session ID.');
                                 }

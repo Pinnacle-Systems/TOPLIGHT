@@ -6,6 +6,7 @@ import { logServiceError } from "../utils/logger.js";
 import { getAttendanceSourceMarker } from "./attendanceSourceMarker.js";
 import { resolvePunchTime } from "./attendancePunchTime.js";
 import digitValidator, { digitSlicer } from "../utils/digitValidator.js";
+import { normalizePrismaUser } from "../utils/prismaFieldMapper.js";
 
 async function resolvePunchTarget(req, res) {
   const requesterIdcard = String(req?.headers?.idcard || "").trim();
@@ -34,14 +35,14 @@ async function resolvePunchTarget(req, res) {
       return null;
     }
 
-    const requester = await prisma_Connector.user.findUnique({
-      where: { idCard: requesterIdcard },
+    const requester = normalizePrismaUser(await prisma_Connector.user.findUnique({
+      where: { id_card: requesterIdcard },
       select: {
-        idCard: true,
-        isAdmin: true,
-        companies: { select: { companyCode: true } },
+        id_card: true,
+        is_admin: true,
+        companies: { select: { company_code: true } },
       },
-    });
+    }));
 
     if (!requester) {
       res.status(403).json({ status: 0, message: "Requester is not authorized to punch for employees." });
@@ -58,10 +59,10 @@ async function resolvePunchTarget(req, res) {
         return null;
       }
 
-      const assignedEmployee = await prisma_Connector.user.findFirst({
-        where: { idCard: targetIdcard, hod: requester.idCard },
-        select: { idCard: true },
-      });
+      const assignedEmployee = normalizePrismaUser(await prisma_Connector.user.findFirst({
+        where: { id_card: targetIdcard, hod: requester.idCard },
+        select: { id_card: true },
+      }));
 
       if (!assignedEmployee) {
         res.status(403).json({ status: 0, message: "You are not authorized to punch for this employee." });
@@ -114,18 +115,18 @@ async function resolveAuthorizedPunchTime(req, target, lastPunch, actionType) {
   if (!allowManual && hasManualTime && req.body?.manual) {
     const requesterIdcard = String(req?.headers?.idcard || "").trim();
     if (requesterIdcard) {
-      const requester = await prisma_Connector.user.findUnique({
-        where: { idCard: requesterIdcard },
-        select: { idCard: true, isAdmin: true, level: true },
-      });
+      const requester = normalizePrismaUser(await prisma_Connector.user.findUnique({
+        where: { id_card: requesterIdcard },
+        select: { id_card: true, is_admin: true, level: true },
+      }));
       const level = String(requester?.level || "").toLowerCase();
       if (requester?.isAdmin || level === "admin" || level === "hod" || level === "hr") {
         allowManual = true;
       } else if (requester?.idCard) {
-        const subordinate = await prisma_Connector.user.findFirst({
+        const subordinate = normalizePrismaUser(await prisma_Connector.user.findFirst({
           where: { OR: [{ hod: requester.idCard }, { hr: requester.idCard }] },
-          select: { idCard: true },
-        });
+          select: { id_card: true },
+        }));
         allowManual = Boolean(subordinate);
       }
     }
@@ -456,6 +457,7 @@ export async function getAttendanceStatus(req, res) {
        FROM ${COMPCODE}ATT
        WHERE COMPCODE = :COMPCODE
          AND IDCARD   = :IDCARD
+         AND IPADD IN('By HOD/Admin','Captured via Mobile')
          AND TRUNC(ATTDATE) = TRUNC(SYSDATE)
        ORDER BY ATTDATE ASC, ATTTIME ASC`,
       { COMPCODE, IDCARD: Idcard }
@@ -519,6 +521,7 @@ export async function getPunchSummary(req, res) {
        FROM ${COMPCODE}ATT
        WHERE COMPCODE = :COMPCODE
          AND IDCARD   = :IDCARD
+          AND IPADD IN('By HOD/Admin','Captured via Mobile')
          AND TRUNC(ATTDATE) = TRUNC(SYSDATE)
        ORDER BY ATTDATE ASC, ATTTIME ASC`,
       { COMPCODE, IDCARD: Idcard }
@@ -811,10 +814,10 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE, emplo
   const userMap = {};
   if (uniqueIdcards.length > 0) {
     try {
-      const users = await prisma_Connector.user.findMany({
-        where: { idCard: { in: uniqueIdcards } },
-        select: { idCard: true, userName: true }
-      });
+      const users = (await prisma_Connector.user.findMany({
+        where: { id_card: { in: uniqueIdcards } },
+        select: { id_card: true, user_name: true }
+      })).map(normalizePrismaUser);
       users.forEach(u => {
         if (u.idCard) userMap[String(u.idCard).trim()] = u.userName;
       });
@@ -876,10 +879,10 @@ export async function getApprovalRequesterScope(requesterId) {
     return { requester: null, includeAll: false, employeeIds: [] };
   }
 
-  const requester = await prisma_Connector.user.findFirst({
-    where: { idCard: normalizedRequesterId },
-    select: { idCard: true, userName: true, level: true, isAdmin: true },
-  });
+  const requester = normalizePrismaUser(await prisma_Connector.user.findFirst({
+    where: { id_card: normalizedRequesterId },
+    select: { id_card: true, user_name: true, level: true, is_admin: true },
+  }));
   if (!requester) {
     return { requester: null, includeAll: false, employeeIds: [] };
   }
@@ -892,7 +895,7 @@ export async function getApprovalRequesterScope(requesterId) {
     requester.userName,
     normalizedRequesterId,
   ].map(id => String(id || '').trim()).filter(Boolean))];
-  const employees = supervisorIds.length > 0
+  const employeeResults = supervisorIds.length > 0
     ? await prisma_Connector.user.findMany({
       where: {
         OR: [
@@ -900,9 +903,12 @@ export async function getApprovalRequesterScope(requesterId) {
           { hr: { in: supervisorIds } },
         ],
       },
-      select: { idCard: true },
+      select: { id_card: true },
     })
     : [];
+  const employees = Array.isArray(employeeResults)
+    ? employeeResults.map(normalizePrismaUser)
+    : employeeResults;
   const employeeIds = Array.isArray(employees)
     ? [...new Set(
       employees.map(employee => String(employee?.idCard || '').trim()).filter(Boolean)
@@ -1002,10 +1008,10 @@ export async function requestAttendance_Approval(req, res) {
       const candidate = String(val || headerVal || '').trim();
       if (!candidate) return null;
       try {
-        const found = await prisma_Connector.user.findFirst({
-          where: { OR: [{ idCard: candidate }, { userName: candidate }] },
-          select: { idCard: true },
-        });
+        const found = normalizePrismaUser(await prisma_Connector.user.findFirst({
+          where: { OR: [{ id_card: candidate }, { user_name: candidate }] },
+          select: { id_card: true },
+        }));
         if (found?.idCard) return String(found.idCard).trim();
       } catch (_) { }
       return candidate;

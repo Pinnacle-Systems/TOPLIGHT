@@ -5,6 +5,7 @@ import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { generateNumericId } from "../utils/idGenerator.js";
 import { log } from "node:console";// Function exported through global db configuration now
 import { mapLeave, mapLeaveSingle } from "../utils/responseMapper.js";
+import { normalizePrismaLeaveEntry } from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
 
 
@@ -344,13 +345,13 @@ export async function getDocId(req, res) {
     const COMPCODE=String(req?.headers?.compcode).toUpperCase()
     
         try {
-            const result=await  prisma_Connector.leaveEntry.findFirst({
+            const result=await  prisma_Connector.leave_entry.findFirst({
                 orderBy: {
                   id: 'desc',
                 },
                 select: {
                   id: true,
-                },where:{compCode:COMPCODE}
+                },where:{comp_code:COMPCODE}
               });
             
             
@@ -451,26 +452,26 @@ export async function add_requestLeave(req, res) {
     try {
         const hodIdStr = String(data.hod).trim();
         const hodUser = await prisma_Connector.user.findFirst({
-            where: { idCard: hodIdStr }
+            where: { id_card: hodIdStr }
         });
         if (!hodUser) {
             await prisma_Connector.user.create({
                 data: {
-                    userName: `hod_${hodIdStr}_${Date.now()}`,
-                    idCard: hodIdStr,
+                    user_name: `hod_${hodIdStr}_${Date.now()}`,
+                    id_card: hodIdStr,
                     level: 'hod',
                 }
             });
         }
         if (hrVal && hrVal !== hodIdStr) {
             const hrUser = await prisma_Connector.user.findFirst({
-                where: { idCard: hrVal }
+                where: { id_card: hrVal }
             });
             if (!hrUser) {
                 await prisma_Connector.user.create({
                     data: {
-                        username: `hr_${hrVal}_${Date.now()}`,
-                        Idcard: hrVal,
+                        user_name: `hr_${hrVal}_${Date.now()}`,
+                        id_card: hrVal,
                         level: 'hr',
                     }
                 });
@@ -485,13 +486,13 @@ export async function add_requestLeave(req, res) {
     try {
         const userIdStr = String(data.userId).trim();
         const currentUser = await prisma_Connector.user.findFirst({
-            where: { idCard: userIdStr }
+            where: { id_card: userIdStr }
         });
         if (!currentUser) {
             await prisma_Connector.user.create({
                 data: {
-                    userName: data.empName || data.userName || `emp_${userIdStr}_${Date.now()}`,
-                    idCard: userIdStr,
+                    user_name: data.empName || data.userName || `emp_${userIdStr}_${Date.now()}`,
+                    id_card: userIdStr,
                     level: 'user',
                 }
             });
@@ -505,19 +506,19 @@ export async function add_requestLeave(req, res) {
     try {
         const createdByStr = String(data.createdBy || data.userId).trim();
         if (createdByStr && createdByStr !== String(data.userId).trim()) {
-            const cbUser = await prisma_Connector.user.findFirst({ where: { idCard: createdByStr } });
+            const cbUser = await prisma_Connector.user.findFirst({ where: { id_card: createdByStr } });
             if (!cbUser) {
                 await prisma_Connector.user.create({
-                    data: { userName: `user_${createdByStr}_${Date.now()}`, idCard: createdByStr, level: 'user' }
+                    data: { user_name: `user_${createdByStr}_${Date.now()}`, id_card: createdByStr, level: 'user' }
                 });
             }
         }
         const modifiedByStr = String(data.modified_By || data.userId).trim();
         if (modifiedByStr && modifiedByStr !== createdByStr && modifiedByStr !== String(data.userId).trim()) {
-            const mbUser = await prisma_Connector.user.findFirst({ where: { idCard: modifiedByStr } });
+            const mbUser = await prisma_Connector.user.findFirst({ where: { id_card: modifiedByStr } });
             if (!mbUser) {
                 await prisma_Connector.user.create({
-                    data: { userName: `user_${modifiedByStr}_${Date.now()}`, idCard: modifiedByStr, level: 'user' }
+                    data: { user_name: `user_${modifiedByStr}_${Date.now()}`, id_card: modifiedByStr, level: 'user' }
                 });
             }
         }
@@ -530,9 +531,9 @@ export async function add_requestLeave(req, res) {
     try {
         const catId = Number(data.category);
         if (catId) {
-            const catExists = await prisma_Connector.permissionMaster.findFirst({ where: { id: catId } });
+            const catExists = await prisma_Connector.permission_master.findFirst({ where: { id: catId } });
             if (!catExists) {
-                const firstCat = await prisma_Connector.permissionMaster.findFirst();
+                const firstCat = await prisma_Connector.permission_master.findFirst();
                 if (firstCat) {
                     data.category = firstCat.id;
                 }
@@ -570,37 +571,37 @@ export async function add_requestLeave(req, res) {
         const totalDaysVal = Number(data?.totalDays || 0);
 
         const tempDocid = `TEMP-${Date.now()}-${Math.random()}`;
-        const initialResult = await prisma_Connector.leaveEntry.create({
+        const initialResult = await prisma_Connector.leave_entry.create({
             data: {
-                docId: tempDocid,
-                docDate: new Date(data.docDate),
-                fromDate: new Date(data.fromDate),
-                toDate: new Date(data.toDate),
-                userId: String(data.userId).trim(),
-                compCode: String(data.compCode).trim(),
-                finYear: finYearVal,
-                totalDays: totalDaysVal,
+                doc_id: tempDocid,
+                doc_date: new Date(data.docDate),
+                from_date: new Date(data.fromDate),
+                to_date: new Date(data.toDate),
+                user_id: String(data.userId).trim(),
+                comp_code: String(data.compCode).trim(),
+                fin_year: finYearVal,
+                total_days: totalDaysVal,
                 reason: data.reason || '',
-                createdBy: createdByVal,
-                modifiedBy: modifiedByVal,
+                created_by: createdByVal,
+                modified_by: modifiedByVal,
                 hod: String(data.hod).trim(),
                 hr: data.hr ? String(data.hr).trim() : null,
                 mobile: data.mobile ? String(data.mobile) : null,
-                lType: lTypeVal,
-                flType: flTypeVal,
-                tlType: tlTypeVal,
-                empName: empNameVal,
+                l_type: lTypeVal,
+                fl_type: flTypeVal,
+                tl_type: tlTypeVal,
+                emp_name: empNameVal,
                 category: Number(data.category) || 1,
-                approvalStatus: data.approvalStatus || 'pending',
+                approval_status: data.approvalStatus || 'pending',
                 group: 'Leave',
             }
         });
         const paddedId = initialResult.id.toString().padStart(6, '0');
         const finalDocid = `${data.compCode}/LEV-${paddedId}`;
-        const result = await prisma_Connector.leaveEntry.update({
+        const result = normalizePrismaLeaveEntry(await prisma_Connector.leave_entry.update({
             where: { id: initialResult.id },
-            data: { docId: finalDocid }
-        });
+            data: { doc_id: finalDocid }
+        }));
         var to = formatDateToOracle(data?.toDate || result?.toDate) || (data?.toDate ? moment(data.toDate).format('YYYY-MM-DD HH:mm:ss') : null);
         var from = formatDateToOracle(data?.fromDate || result?.fromDate) || (data?.fromDate ? moment(data.fromDate).format('YYYY-MM-DD HH:mm:ss') : null);
         var createOn = formatDateToOracle(result?.createdOn);
@@ -650,10 +651,10 @@ export async function add_requestLeave(req, res) {
             `;     
             const result_auvit = await connection.execute(sql, auvit_data); 
             if (result_auvit?.rowsAffected > 0) {
-                await prisma_Connector?.leaveEntry?.update({ where: { docId: result?.docId }, data: { create: 1 } });
+                await prisma_Connector?.leave_entry?.update({ where: { doc_id: result?.docId }, data: { create: 1 } });
                 return res.json({ status: 1, data: { ...result, count: result?.id } });
             } else {
-                await prisma_Connector?.leaveEntry?.delete({ where: { id: result?.id } });
+                await prisma_Connector?.leave_entry?.delete({ where: { id: result?.id } });
                 return res.json({ status: 0, message: "Could not save leave record to ERP database. Please try again." });   
             }
         }   
@@ -695,8 +696,16 @@ export async function get__per(req, res) {
     console.log(id);
     
         try {
-            const result=await  prisma_Connector.leaveEntry.findMany({where:hod ? {compCode:COMPCODE,OR:[{hod:hod},{hr:hod}]} : {compCode:COMPCODE,userId:id},include:{createdByUser:{select:{userName:true,idCard:true}},modifiedByUser:{select:{userName:true,idCard:true}}}});
-            res.json({status:1,data:result.map(mapLeave)})
+            const result=await prisma_Connector.leave_entry.findMany({
+                where: hod
+                    ? { comp_code: COMPCODE, OR: [{ hod }, { hr: hod }] }
+                    : { comp_code: COMPCODE, user_id: id },
+                include: {
+                    created_by_user: { select: { user_name: true, id_card: true } },
+                    modified_by_user: { select: { user_name: true, id_card: true } },
+                },
+            });
+            res.json({status:1,data:result.map(entry => mapLeave(normalizePrismaLeaveEntry(entry)))})
         }
         catch (err) {
         logServiceError('LeaveService:get__per', err, req);
@@ -758,25 +767,26 @@ const value=req.query.value
         const connection = await getConnection(res)
              try {
              let result;
-             const baseData = { approvalStatus: p_app, approvedBy: approvedBy || '', rejectBy: rejectBy || '' };
+             const baseData = { approval_status: p_app, approved_by: approvedBy || '', reject_by: rejectBy || '' };
              try {
                  if (p_app === 'rejected' && rejectRemark) {
-                     result = await prisma_Connector.leaveEntry.update({
-                         where: { docId: docid },
-                         data: { ...baseData, rejectReason: rejectRemark }
+                     result = await prisma_Connector.leave_entry.update({
+                         where: { doc_id: docid },
+                         data: { ...baseData, reject_reason: rejectRemark }
                      });
                  } else {
-                     result = await prisma_Connector.leaveEntry.update({
-                         where: { docId: docid },
+                     result = await prisma_Connector.leave_entry.update({
+                         where: { doc_id: docid },
                          data: baseData
                      });
                  }
              } catch (prismaErr) {
-                 result = await prisma_Connector.leaveEntry.update({
-                     where: { docId: docid },
+                 result = await prisma_Connector.leave_entry.update({
+                     where: { doc_id: docid },
                      data: baseData
                  });
              }
+             result = normalizePrismaLeaveEntry(result);
                  if(result?.id){
                     //APPROVED_BY=:approvedBy,REJECTED_BY=:rejectBy
                     
@@ -807,7 +817,7 @@ const value=req.query.value
                      }     
 
           if (result_auvit?.rowsAffected > 0) {
-              var levaeaupdate = await prisma_Connector?.leaveEntry?.update({ where: { docId: result?.docId }, data: { update: 1 } });
+              var levaeaupdate = await prisma_Connector?.leave_entry?.update({ where: { doc_id: result?.docId }, data: { update: 1 } });
 
     
 
@@ -824,18 +834,6 @@ const value=req.query.value
                 res.json({status:0,message:"Failed to Request !"})   
             }
 
-                    
-                //  const up_result=await  prisma_Connector.permissionDocID.updateMany({data:{count:Number(count)+1}})
-                // if(up_result?.count){
-
-                     
-                // }else{
-                //     prisma_Connector?.permissionEntry?.delete({where:{userId:result?.userId}}) 
-                //     res.json({status:0,data:{}}) 
-                //  }else{
-                //     return  res.json({status:0,data:{}})
-                //  }
- 
                  }
                  
                 

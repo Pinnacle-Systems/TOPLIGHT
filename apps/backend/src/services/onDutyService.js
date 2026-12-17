@@ -1,14 +1,33 @@
 import { prisma_Connector } from "../config/prismaConfig.js";
 import fs from "fs"
-import { v4 as uuidv4 } from 'uuid';
 import path from "path";
 import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { getConnection } from "../constants/dbConnection.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { compressedFilePaths, jsonFilePaths } from "../utils/paths.js";
 import { mapOnduty, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
+import {
+  normalizePrismaLeaveEntry,
+  normalizePrismaLocation,
+  normalizePrismaOnDuty,
+  normalizePrismaOnDutyMaster,
+  normalizePrismaPermissionEntry,
+  normalizePrismaTracker,
+  normalizePrismaUser,
+  normalizePrismaVehicleKm,
+  toSnakeCaseFields,
+} from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
-import { submitOndutyOracleWrite } from "./ondutyOracleSync.js";
+import {
+  enqueueOndutyOracleWrite,
+  submitOndutyOracleWrite,
+} from "./ondutyOracleSync.js";
+import {
+  getHighestOracleOndutyDocIdCount,
+  getNextOndutyDocIdPreview,
+  getNextAvailableOndutyDocId,
+  oracleOndutyDocIdExists,
+} from "./ondutyDocId.js";
 import {
   validateOndutyInLocation,
   validateOndutyOutLocation,
@@ -23,6 +42,37 @@ import { gunzipSync } from 'fflate';
 import { getIO } from "../sockets/socketHandler.js";
 
 const geocodeCache = new Map();
+
+function getCurrentDayRange(now = new Date()) {
+  const startOfDay = new Date(now);
+  startOfDay.setHours(0, 0, 0, 0);
+  const endOfDay = new Date(now);
+  endOfDay.setHours(23, 59, 59, 999);
+  return { gte: startOfDay, lte: endOfDay };
+}
+
+function getCurrentOndutyDateWhere(now = new Date()) {
+  const currentDay = getCurrentDayRange(now);
+  return {
+    OR: [
+      { doc_date: currentDay },
+      { created_at: currentDay },
+    ],
+  };
+}
+
+async function withOracleConnection(callback) {
+  const connection = await getConnection();
+  try {
+    return await callback(connection);
+  } finally {
+    try {
+      await connection.close();
+    } catch (error) {
+      logServiceError('OnDutyService:closeOracleConnection', error);
+    }
+  }
+}
 
 async function getAddressFromCoords(lat, lon) {
   if (!lat || !lon) return null;
@@ -104,31 +154,32 @@ export async function get__Onduty(req, res) {
     const requesterId = String(req?.headers?.idcard || '').trim();
     const requester = hod && requesterId
       ? await prisma_Connector.user.findFirst({
-        where: { idCard: requesterId },
-        select: { level: true, isAdmin: true },
+        where: { id_card: requesterId },
+        select: { level: true, is_admin: true },
       })
       : null;
+    const normalizedRequester = normalizePrismaUser(requester);
     const canViewCompanyOnduties = Boolean(
-      requester?.isAdmin || String(requester?.level || '').toLowerCase() === 'admin'
+      normalizedRequester?.isAdmin || String(normalizedRequester?.level || '').toLowerCase() === 'admin'
     );
     let where;
     if (!hod) {
-      where = { compCode: COMPCODE, userId: id, create: 1 };
+      where = { comp_code: COMPCODE, user_id: id, create: 1 };
     } else if (canViewCompanyOnduties) {
-      where = { compCode: COMPCODE, create: 1 };
+      where = { comp_code: COMPCODE, create: 1 };
     } else {
-      where = { compCode: COMPCODE, OR: [{ hod }, { hr: hod }], create: 1 };
+      where = { comp_code: COMPCODE, OR: [{ hod }, { hr: hod }], create: 1 };
     }
 
-    const result = await prisma_Connector.onduty.findMany({
+    const result = await prisma_Connector.on_duty.findMany({
       where,
       include: {
-        userData: { select: { userName: true, idCard: true } },
-        createdByUser: { select: { userName: true, idCard: true } },
-        modifiedByUser: { select: { userName: true, idCard: true } }
+        user_data: { select: { user_name: true, id_card: true } },
+        created_by_user: { select: { user_name: true, id_card: true } },
+        modified_by_user: { select: { user_name: true, id_card: true } }
       }
     });
-    res.json({ status: 1, data: (result || []).map(mapOnduty) });
+    res.json({ status: 1, data: (result || []).map(entry => mapOnduty(normalizePrismaOnDuty(entry))) });
   }
   catch (err) {
     logServiceError('OnDutyService:get__Onduty', err, req);
@@ -144,8 +195,8 @@ export async function get__Onduty(req, res) {
 export async function get__Onduty_edit(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
   try {
-    const result = await prisma_Connector.onduty.findMany({ where: { compCode: COMPCODE } });
-    res.json({ status: 1, data: (result || []).map(mapOnduty) });
+    const result = await prisma_Connector.on_duty.findMany({ where: { comp_code: COMPCODE } });
+    res.json({ status: 1, data: (result || []).map(entry => mapOnduty(normalizePrismaOnDuty(entry))) });
   }
   catch (err) {
     logServiceError('OnDutyService:get__Onduty_edit', err, req);
@@ -162,8 +213,10 @@ export async function get__vechilekm(req, res) {
   const VEHICLENO = req.query?.VEHICLENO
   // const id=req.query?.id
   try {
-    const result = await prisma_Connector.vechilekm.findFirst({ where: { compCode: COMPCODE, vehicleNo: VEHICLENO } });
-    res.json({ status: 1, data: result })
+    const result = await prisma_Connector.vechile_km.findFirst({
+      where: { comp_code: COMPCODE, vehicle_no: VEHICLENO },
+    });
+    res.json({ status: 1, data: normalizePrismaVehicleKm(result) })
   }
   catch (err) {
     logServiceError('OnDutyService:get__vechilekm', err, req);
@@ -183,7 +236,16 @@ export async function Add__vechilekm(req, res) {
 
   // const id=req.query?.id
   try {
-    const result = await prisma_Connector.vechilekm.upsert({ where: { vehicleNo: VEHICLE?.vehicleNo || "" + Idcard }, create: VEHICLE?.vehicleNo ? { ...VEHICLE, compCode: COMPCODE, vehicleNo: "" + Idcard } : { ...VEHICLE, compCode: COMPCODE }, update: VEHICLE?.vehicleNo ? { ...VEHICLE, compCode: COMPCODE, vehicleNo: "" + Idcard } : { ...VEHICLE, compCode: COMPCODE } });
+    const vehicleData = {
+      ...toSnakeCaseFields(VEHICLE),
+      comp_code: COMPCODE,
+      ...(VEHICLE?.vehicleNo ? { vehicle_no: "" + Idcard } : {}),
+    };
+    const result = normalizePrismaVehicleKm(await prisma_Connector.vechile_km.upsert({
+      where: { vehicle_no: VEHICLE?.vehicleNo || "" + Idcard },
+      create: vehicleData,
+      update: vehicleData,
+    }));
     if (result?.id) {
 
 
@@ -263,25 +325,25 @@ export async function getPermissionRequest(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase()
   if (hod) {
     try {
-      const result = await prisma_Connector?.permissionEntry?.findMany({
-        where: { compCode: COMPCODE, hod, approvalStatus: "pending", AND: { create: 1 } }, include: {
-          userData: {
+      const result = (await prisma_Connector?.permission_entry?.findMany({
+        where: { comp_code: COMPCODE, hod, approval_status: "pending", AND: { create: 1 } }, include: {
+          user_data: {
             select: {
-              email: true, userName: true, idCard: true
+              email: true, user_name: true, id_card: true
             }
           }
         },
-      })
+      })).map(normalizePrismaPermissionEntry);
 
-      const result_Leave = await prisma_Connector?.leaveEntry?.findMany({
-        where: { compCode: COMPCODE, hod, approvalStatus: "pending", AND: { create: 1 } }, include: {
-          userData: {
+      const result_Leave = (await prisma_Connector?.leave_entry?.findMany({
+        where: { comp_code: COMPCODE, hod, approval_status: "pending", AND: { create: 1 } }, include: {
+          user_data: {
             select: {
-              email: true, userName: true, idCard: true
+              email: true, user_name: true, id_card: true
             }
           }
         },
-      })
+      })).map(normalizePrismaLeaveEntry);
 
       console.log([...result, ...result_Leave]);
 
@@ -301,13 +363,13 @@ export async function getPermissionRequest(req, res) {
 
 
 async function get_last_Row_Onduty(COMPCODE) {
-  const result = await prisma_Connector.onduty.findFirst({
+  const result = await prisma_Connector.on_duty.findFirst({
     orderBy: {
       id: 'desc',
     },
     select: {
       id: true,
-    }, where: { compCode: COMPCODE }
+    }, where: { comp_code: COMPCODE }
   })
 
   return result
@@ -315,70 +377,61 @@ async function get_last_Row_Onduty(COMPCODE) {
 
 // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ INTERNAL HELPER FOR ATOMIC SEQUENCES ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
 // Returns { count: number, docid: string }
-async function getNextAtomicSequence(COMPCODE) {
-  let counter;
-  const docModel = prisma_Connector.permissionDocId || prisma_Connector.permissionDocID;
-  try {
-    counter = await docModel.update({
-      where: { id: 1 },
-      data: { count: { increment: 1 } }
-    });
-  } catch (err) {
-    logServiceError('OnDutyService:getPermissionRequest', err);
-    if (err.code === 'P2025') {
-      counter = await docModel.upsert({
-        where: { id: 1 },
-        create: { id: 1, count: 1000 },
-        update: { count: { increment: 1 } }
-      });
-    } else {
-      throw err;
-    }
-  }
-  const nextId = counter.count;
-  const docIdFormatted = `${COMPCODE}/OND-${String(nextId).padStart(6, '0')}`;
-  return {
-    count: nextId,
-    docId: docIdFormatted,
-    docid: docIdFormatted
-  };
-}
-
 export async function getDocId(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
   const Idcard = String(req?.headers?.idcard);
 
   try {
     // 1. Return existing active session docid if found
-    const activeSession = await prisma_Connector.onduty.findFirst({
+    const activeSession = normalizePrismaOnDuty(await prisma_Connector.on_duty.findFirst({
       where: {
-        compCode: COMPCODE,
-        idCard: Idcard,
-        inOut: 'IN',
-        approvalStatus: { in: ['pending', 'approved'] },
+        comp_code: COMPCODE,
+        id_card: Idcard,
+        in_out: 'IN',
+        approval_status: { in: ['pending', 'approved'] },
+        ...getCurrentOndutyDateWhere(),
       },
       orderBy: { id: 'desc' },
-    });
+    }));
 
     if (activeSession) {
       return res.json({
         status: 1,
-        data: { count: activeSession.id, docId: activeSession.docId, docid: activeSession.docId },
+        data: {
+          activeSession: true,
+          docId: activeSession.docId,
+          docid: activeSession.docId,
+          docDate: activeSession.docDate,
+          inOut: activeSession.inOut,
+        },
       });
     }
 
-    // 2. PEEK only Ã¢â‚¬â€ read current counter, do NOT increment
-    const docModel = prisma_Connector.permissionDocId || prisma_Connector.permissionDocID;
-    const counter = await docModel?.findUnique({
-      where: { id: 1 },
-    });
-
-    const nextCount = (counter?.count ?? 999) + 1;
-    const previewDocid = `${COMPCODE}/OND-${String(nextCount).padStart(6, '0')}`;
+    const [localCountRows, oracleCount] = await Promise.all([
+      prisma_Connector.$queryRawUnsafe(
+        `SELECT COALESCE(
+           MAX(CAST(SUBSTRING_INDEX(doc_id, '-', -1) AS UNSIGNED)),
+           999
+         ) AS max_count
+         FROM on_duty
+         WHERE comp_code = ?
+           AND doc_id LIKE CONCAT(?, '/OND-%')`,
+        COMPCODE,
+        COMPCODE,
+      ),
+      withOracleConnection(connection =>
+        getHighestOracleOndutyDocIdCount(connection, COMPCODE)
+      ),
+    ]);
+    const localCount = Number(localCountRows?.[0]?.max_count ?? 999);
+    if (!Number.isSafeInteger(localCount) || localCount < 0) {
+      throw new Error('MySQL did not return a valid OnDuty DocID high-water mark');
+    }
+    const preview = getNextOndutyDocIdPreview(COMPCODE, localCount, oracleCount);
 
     return res.json({
       status: 1,
-      data: { count: nextCount, docid: previewDocid, docId: previewDocid },
+      data: preview,
     });
 
   } catch (err) {
@@ -394,18 +447,22 @@ export async function getIn(req, res) {
   const Idcard = String(req?.headers?.idcard);
 
   try {
-    const result = await prisma_Connector.onduty.findFirst({
+    const result = normalizePrismaOnDuty(await prisma_Connector.on_duty.findFirst({
       orderBy: {
         id: 'desc',
       },
-      include: { userData: true },
+      include: { user_data: true },
       where: {
-        compCode: COMPCODE,
-        idCard: Idcard,
-        inOut: "IN",
-        OR: [{ approvalStatus: "approved" }, { approvalStatus: "pending" }]
+        comp_code: COMPCODE,
+        id_card: Idcard,
+        in_out: "IN",
+        OR: [
+          { approval_status: "approved" },
+          { approval_status: "pending" },
+        ],
+        AND: [getCurrentOndutyDateWhere()],
       }
-    });
+    }));
 
     // Return the stored departure location as-is; reads must not backfill it.
     res.json({ status: 1, data: mapOnduty(result) });
@@ -482,25 +539,22 @@ function buildPrismaData(body, photoname, in_time) {
 }
 
 async function reserveDocid(COMPCODE, idcard) {
-  const next = await getNextAtomicSequence(COMPCODE);
-  const tempDocid = `TEMP-${uuidv4()}`;
-
-  const tempRow = await prisma_Connector.onduty.create({
-    data: {
-      docId: tempDocid,
-      idCard: idcard,
+  return prisma_Connector.$transaction(tx => withOracleConnection(async oracleConnection => {
+    const next = await getNextAvailableOndutyDocId({
       compCode: COMPCODE,
-      inOut: '',
-      create: 0,
-    },
-  });
-
-  const finalRow = await prisma_Connector.onduty.update({
-    where: { id: tempRow.id },
-    data: { docId: next.docId },
-  });
-
-  return finalRow;
+      client: tx,
+      oracleConnection,
+    });
+    return normalizePrismaOnDuty(await tx.on_duty.create({
+      data: {
+        doc_id: next.docId,
+        id_card: idcard,
+        comp_code: COMPCODE,
+        in_out: '',
+        create: 0,
+      },
+    }));
+  }), { maxWait: 15000, timeout: 60000 });
 }
 
 export async function stTrack(req, res) {
@@ -512,9 +566,9 @@ export async function stTrack(req, res) {
     let finalDocid = doctrack;
 
     if (finalDocid) {
-      const existing = await prisma_Connector.onduty.findUnique({
-        where: { docId: finalDocid },
-      });
+      const existing = normalizePrismaOnDuty(await prisma_Connector.on_duty.findUnique({
+        where: { doc_id: finalDocid },
+      }));
       if (!existing || existing.idCard !== Idcard) {
         finalDocid = null;
       }
@@ -525,11 +579,11 @@ export async function stTrack(req, res) {
       finalDocid = reserved.docId;
     }
 
-    const result = await prisma_Connector.trackers.upsert({
-      where: { userId: Idcard },
-      create: { userId: Idcard, isLive: true, compCode: COMPCODE, docId: finalDocid },
-      update: { isLive: true, compCode: COMPCODE, docId: finalDocid },
-    });
+    const result = normalizePrismaTracker(await prisma_Connector.trackers.upsert({
+      where: { user_id: Idcard },
+      create: { user_id: Idcard, is_live: true, comp_code: COMPCODE, doc_id: finalDocid },
+      update: { is_live: true, comp_code: COMPCODE, doc_id: finalDocid },
+    }));
 
     return res.json({ status: 1, data: result });
   } catch (err) {
@@ -552,7 +606,7 @@ export async function requestOnduty(req, res) {
   let mysqlSaved = false;
 
   try {
-    const { category, create, docid, docCount, Isgo_onduty , level } = req.body || {};
+    const { category, create, docid, docCount, level } = req.body || {};
 
     // 1. Validate
     if (!category || !create) {
@@ -596,25 +650,6 @@ export async function requestOnduty(req, res) {
       }
     }
 
-    // 2. Block duplicate active session
-    if (!Isgo_onduty) {
-      const activeSession = await prisma_Connector.onduty.findFirst({
-        where: {
-          compCode: COMPCODE,
-          idCard: req.headers.idcard,
-          inOut: 'IN',
-          approvalStatus: { in: ['pending', 'approved'] },
-        },
-      });
-      if (activeSession) {
-        cleanupFile();
-        return res.status(400).json({
-          status: 0,
-          message: 'You already have an active on-duty session. Please close it first.',
-        });
-      }
-    }
-
     const in_time = formatDateToOracle(new Date()).split(' ')[1];
 
     // Never resolve location again or substitute coordinates from previous trips.
@@ -631,8 +666,8 @@ export async function requestOnduty(req, res) {
     // Defensive FK check: verify userId exists in MySQL User table to prevent P2003
     if (prismaData.userId) {
       const userExists = await prisma_Connector.user.findFirst({
-        where: { idCard: String(prismaData.userId) },
-        select: { idCard: true },
+        where: { id_card: String(prismaData.userId) },
+        select: { id_card: true },
       });
       if (!userExists) {
         console.warn(`[requestOnduty] Warning: userId '${prismaData.userId}' not found in MySQL User table. Setting to null for MySQL record.`);
@@ -642,7 +677,7 @@ export async function requestOnduty(req, res) {
 
     // Defensive FK check: verify category exists in OndutyMaster table to prevent P2003
     if (prismaData.category) {
-      const categoryExists = await prisma_Connector.ondutyMaster.findUnique({
+      const categoryExists = await prisma_Connector.on_duty_master.findUnique({
         where: { id: prismaData.category },
         select: { id: true },
       });
@@ -653,88 +688,147 @@ export async function requestOnduty(req, res) {
     }
 
     // Save the business record and tracker together, independently of Oracle.
-    const existing = docid ? await prisma_Connector.onduty.findUnique({ where: { docId: docid } }) : null;
-    const reserved = existing && existing.idCard === req.headers.idcard &&
-      existing.compCode === COMPCODE && existing.create === 0 && existing.inOut === '';
-    const next = reserved ? null : await getNextAtomicSequence(COMPCODE);
-     prismaRecord = await prisma_Connector.$transaction(async tx => {
+    const saved = await prisma_Connector.$transaction(async tx => {
+      const employeeLock = await tx.$queryRawUnsafe(
+        'SELECT id FROM `user` WHERE id_card = ? FOR UPDATE',
+        String(req.headers.idcard),
+      );
+      if (!employeeLock?.length) {
+        const error = new Error('Employee profile was not found for this OnDuty request.');
+        error.code = 'ON_DUTY_EMPLOYEE_NOT_FOUND';
+        throw error;
+      }
+
+      const activeSession = normalizePrismaOnDuty(await tx.on_duty.findFirst({
+        where: {
+          comp_code: COMPCODE,
+          id_card: req.headers.idcard,
+          in_out: 'IN',
+          approval_status: { in: ['pending', 'approved'] },
+          ...getCurrentOndutyDateWhere(),
+        },
+        orderBy: { created_at: 'desc' },
+      }));
+      if (activeSession) {
+        const error = new Error(
+          `OnDuty session ${activeSession.docId} is still checked in. Check it out before starting another attendance cycle.`
+        );
+        error.code = 'ON_DUTY_ACTIVE_SESSION';
+        error.activeSession = activeSession;
+        throw error;
+      }
+
+      const existing = docid
+        ? normalizePrismaOnDuty(await tx.on_duty.findUnique({ where: { doc_id: docid } }))
+        : null;
+      const isReserved = existing && existing.idCard === req.headers.idcard &&
+        existing.compCode === COMPCODE && existing.create === 0 && existing.inOut === '';
+      const allocation = await withOracleConnection(async oracleConnection => {
+        const reserved = Boolean(isReserved) &&
+          !(await oracleOndutyDocIdExists(oracleConnection, existing.docId, COMPCODE));
+        const next = reserved
+          ? null
+          : await getNextAvailableOndutyDocId({
+            compCode: COMPCODE,
+            client: tx,
+            oracleConnection,
+          });
+        return { reserved, next };
+      });
       const data = {
-        ...prismaData, inOut: 'IN', compCode: COMPCODE,
-        idCard: req.headers.idcard, create: 1, updatedAt: new Date(),
+        ...toSnakeCaseFields(prismaData),
+        in_out: 'IN',
+        comp_code: COMPCODE,
+        id_card: req.headers.idcard,
+        create: 1,
+        updated_at: new Date(),
       };
-      const record = reserved
-        ? await tx.onduty.update({ where: { id: existing.id }, data })
-        : await tx.onduty.create({ data: { ...data, docId: next.docId, createdAt: new Date() } });
+      const record = normalizePrismaOnDuty(allocation.reserved
+        ? await tx.on_duty.update({ where: { id: existing.id }, data })
+        : await tx.on_duty.create({
+          data: { ...data, doc_id: allocation.next.docId, created_at: new Date() },
+        }));
       await tx.location.create({
         data: {
           latitude: Number(location.inLatitude),
           longitude: Number(location.inLongtiude),
-          timeStamp: BigInt(Number(req.body.location_timestamp)),
+          time_stamp: BigInt(Number(req.body.location_timestamp)),
           accuracy: Number(req.body.location_accuracy),
-          compCode: COMPCODE,
-          userId: record.idCard,
-          docId: record.docId,
+          comp_code: COMPCODE,
+          user_id: record.idCard,
+          doc_id: record.docId,
           address: location.inAddress,
         },
       });
       await tx.trackers.upsert({
-        where: { userId: record.idCard },
-        create: { userId: record.idCard, isLive: false, compCode: COMPCODE, empName: record.empName },
-        update: { isLive: false, docId: null, compCode: COMPCODE, empName: record.empName },
+        where: { user_id: record.idCard },
+        create: { user_id: record.idCard, is_live: false, comp_code: COMPCODE, emp_name: record.empName },
+        update: { is_live: false, doc_id: null, comp_code: COMPCODE, emp_name: record.empName },
       });
-      return record;
+
+      const oracleData = {
+        ID: generateUniqueId_Number(),
+        DOCID: record.docId,
+        IDCARD: record.idCard,
+        EMPNAME: record.empName,
+        HOD: record.hod,
+        HR: record.hr,
+        APPROVALSTATUS: String(record.approvalStatus ?? 'pending'),
+        USERID: record.userId ?? null,
+        OTHERS: record.others,
+        GROUP_TYPE: record.group ?? 'onduty',
+        INOUT: record.inOut,
+        PHOTO: record.photo,
+        COMPCODE: String(record.compCode),
+        IN_LOCATION: record.inLocation,
+        IN_TIME: in_time,
+        IN_LATITUDE: record.inLatitude,
+        IN_LONGTIUDE: record.inLongtiude,
+        VECHILENO: record.vehicleNo,
+        BUNK: record.bunk,
+        START_KM: record.startKm,
+        SVECHILEKM: record.startVehicleKm,
+        CATEGORY: record.category ?? 1,
+        CREATE_FLAG: Number.isFinite(Number(create)) ? Number(create) : 0,
+        TO_ONDUTY: record.toOnduty ? 1 : 0,
+        UPDATEDAT: formatDateToOracle(record.updatedAt),
+        CREATEDAT: formatDateToOracle(record.createdAt),
+      };
+
+      const sql = `
+        INSERT INTO ONDUTY (
+          id, docid, idcard, empname, hod, hr, approvalstatus,
+          userid, others, group_type, inout, photo, compcode,
+          in_location, in_time, in_latitude, in_longtiude,
+          vechileno, bunk, start_km, svechilekm,
+          category, create_flag, to_onduty, updatedat, createdat
+        ) VALUES (
+          :ID, :DOCID, :IDCARD, :EMPNAME, :HOD, :HR, :APPROVALSTATUS,
+          :USERID, :OTHERS, :GROUP_TYPE, :INOUT, :PHOTO, :COMPCODE,
+          :IN_LOCATION, :IN_TIME, :IN_LATITUDE, :IN_LONGTIUDE,
+          :VECHILENO, :BUNK, :START_KM, :SVECHILEKM,
+          :CATEGORY, :CREATE_FLAG, :TO_ONDUTY,
+          TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
+          TO_DATE(:CREATEDAT, 'YYYY-MM-DD HH24:MI:SS')
+        )
+      `;
+      const outboxId = await enqueueOndutyOracleWrite(tx, {
+        kind: 'IN',
+        sql,
+        binds: oracleData,
       });
+
+      return { record, outboxId };
+    }, { maxWait: 15000, timeout: 60000 });
+    prismaRecord = saved.record;
     mysqlSaved = true;
 
-    // Synchronize Oracle without rolling back an accepted MySQL transaction.
-    const oracleData = {
-      ID: generateUniqueId_Number(),
-      DOCID: prismaRecord.docId,
-      IDCARD: prismaRecord.idCard,
-      EMPNAME: prismaRecord.empName,
-      HOD: prismaRecord.hod,
-      HR: prismaRecord.hr,
-      APPROVALSTATUS: String(prismaRecord.approvalStatus ?? 'pending'),
-      USERID: req.body.userId ?? null,
-      OTHERS: prismaRecord.others,
-      GROUP_TYPE: prismaRecord.group ?? 'onduty',
-      INOUT: prismaRecord.inOut,
-      PHOTO: prismaRecord.photo,
-      COMPCODE: String(prismaRecord.compCode),
-      IN_LOCATION: prismaRecord.inLocation,
-      IN_TIME: in_time,
-      IN_LATITUDE: prismaRecord.inLatitude,
-      IN_LONGTIUDE: prismaRecord.inLongtiude,
-      VECHILENO: prismaRecord.vehicleNo,
-      BUNK: prismaRecord.bunk,
-      START_KM: prismaRecord.startKm,
-      SVECHILEKM: prismaRecord.startVehicleKm,
-      CATEGORY: Number(category) ?? 1,
-      CREATE_FLAG: Number(create) ?? 0,
-      TO_ONDUTY: prismaRecord.toOnduty ? 1 : 0,
-      UPDATEDAT: formatDateToOracle(prismaRecord.updatedAt),
-      CREATEDAT: formatDateToOracle(prismaRecord.createdAt),
-    };
-
-    const sql = `
-      INSERT INTO ONDUTY (
-        id, docid, idcard, empname, hod, hr, approvalstatus,
-        userid, others, group_type, inout, photo, compcode,
-        in_location, in_time, in_latitude, in_longtiude,
-        vechileno, bunk, start_km, svechilekm,
-        category, create_flag, to_onduty, updatedat, createdat
-      ) VALUES (
-        :ID, :DOCID, :IDCARD, :EMPNAME, :HOD, :HR, :APPROVALSTATUS,
-        :USERID, :OTHERS, :GROUP_TYPE, :INOUT, :PHOTO, :COMPCODE,
-        :IN_LOCATION, :IN_TIME, :IN_LATITUDE, :IN_LONGTIUDE,
-        :VECHILENO, :BUNK, :START_KM, :SVECHILEKM,
-        :CATEGORY, :CREATE_FLAG, :TO_ONDUTY,
-        TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
-        TO_DATE(:CREATEDAT, 'YYYY-MM-DD HH24:MI:SS')
-      )
-    `;
-
-    const oracleSync = await submitOndutyOracleWrite({ kind: 'IN', sql, binds: oracleData });
+    const oracleSync = await submitOndutyOracleWrite({
+      outboxId: saved.outboxId,
+      docId: prismaRecord.docId,
+      compCode: COMPCODE,
+      kind: 'IN',
+    });
 
     return res.status(201).json({
       status: 1,
@@ -744,6 +838,22 @@ export async function requestOnduty(req, res) {
     });
 
   } catch (err) {
+    if (err.code === 'ON_DUTY_ACTIVE_SESSION') {
+      cleanupFile();
+      return res.status(409).json({
+        status: 0,
+        message: err.message,
+        data: {
+          docId: err.activeSession.docId,
+          docDate: err.activeSession.docDate,
+          inOut: err.activeSession.inOut,
+        },
+      });
+    }
+    if (err.code === 'ON_DUTY_EMPLOYEE_NOT_FOUND') {
+      cleanupFile();
+      return res.status(404).json({ status: 0, message: err.message });
+    }
     logServiceError('OnDutyService:requestOnduty', err, req);
     console.error('requestOnduty error:', err);
 
@@ -758,7 +868,7 @@ export async function requestOnduty(req, res) {
     if (err.code === 'P2003') {
       const field = String(err.meta?.field_name || '');
       let message = 'Unable to complete request because a related record was not found.';
-      if (field.includes('userId')) {
+      if (field.includes('userId') || field.includes('user_id')) {
         message = 'User profile not found. Please log out, sign in again, or contact your administrator.';
       } else if (field.includes('category')) {
         message = 'Selected on-duty category is invalid. Please select a valid category and try again.';
@@ -789,7 +899,9 @@ export async function addOnduty_master(req, res) {
   const data = req?.body?.data || {};
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
   try {
-    const result = await prisma_Connector.ondutyMaster.create({ data: { ...data, compCode: COMPCODE } });
+    const result = normalizePrismaOnDutyMaster(await prisma_Connector.on_duty_master.create({
+      data: { ...toSnakeCaseFields(data), comp_code: COMPCODE },
+    }));
     if (result?.id) {
       return res.json({ status: 1, data: mapOndutyMaster(result) });
     } else {
@@ -852,7 +964,9 @@ export async function send_location(req, res) {
       address: resolvedAddress || null,
     };
 
-    const result = await prisma_Connector.location.create({ data: locationPayload });
+    const result = normalizePrismaLocation(await prisma_Connector.location.create({
+      data: toSnakeCaseFields(locationPayload),
+    }));
     // var auvit_data={PERMISSIONID:String(result?.permissionId),THRS:result?.thrs,APPROVALSTATUS:String(result?.approvalStatus),DOCID:String(result?.docid),REASON:result?.reason,TTIME:result?.tTime,FTIME:result?.fTime,COMPCODE:String(result?.compCode),CREATED_BY:String(result?.createdBy),CREATED_ON:formatDateToOracle(result?.createdOn),MODIFIED_BY:result?.createdBy,MODIFIED_ON:formatDateToOracle(result?.modifiedOn),IDCARD:Number(result?.userId),DOCDATE:result?.docDate,IS_CANCELLED:'false'}
     if (result?.id) {
       const safeResult = {
@@ -906,19 +1020,19 @@ async function getLocationAccess(req) {
     return { error: 'Company and employee identity are required.', statusCode: 400 };
   }
 
-  const requester = await prisma_Connector.user.findFirst({
+  const requester = normalizePrismaUser(await prisma_Connector.user.findFirst({
     where: {
-      idCard: requesterId,
+      id_card: requesterId,
       active: true,
     },
     select: {
-      idCard: true,
+      id_card: true,
       level: true,
-      isAdmin: true,
-      isAllParty: true,
-      companies: { select: { companyCode: true } },
+      is_admin: true,
+      is_all_party: true,
+      companies: { select: { company_code: true } },
     },
-  });
+  }));
 
   if (!requester) {
     return { error: 'You are not authorized for this company.', statusCode: 403 };
@@ -939,15 +1053,15 @@ async function getLocationAccess(req) {
     return { error: 'You are not authorized for this company.', statusCode: 403 };
   }
 
-  const users = await prisma_Connector.user.findMany({
+  const users = (await prisma_Connector.user.findMany({
     where: {
       active: true,
       ...(isCompanyAdmin
         ? {}
-        : { OR: [{ idCard: requesterId }, { hod: requesterId }, { hr: requesterId }] }),
+        : { OR: [{ id_card: requesterId }, { hod: requesterId }, { hr: requesterId }] }),
     },
-    select: { idCard: true, userName: true },
-  });
+    select: { id_card: true, user_name: true },
+  })).map(normalizePrismaUser);
 
   const allowedUsers = users.some(user => user.idCard === requesterId)
     ? users
@@ -962,26 +1076,27 @@ async function getLocationAccess(req) {
 }
 
 async function getPermittedTrackingUsers(access) {
-  const trackers = await prisma_Connector.trackers.findMany({
+  const trackers = (await prisma_Connector.trackers.findMany({
     where: {
-      compCode: access.COMPCODE,
-      userId: { in: access.allowedUserIds },
+      comp_code: access.COMPCODE,
+      user_id: { in: access.allowedUserIds },
     },
-  });
+  })).map(normalizePrismaTracker);
   const trackersByUser = new Map(trackers.map(tracker => [tracker.userId, tracker]));
 
   // OnDuty is the source of truth for whether an employee is currently live.
   // Tracker rows are retained as optional metadata only; periodic tracking is
   // not required for an active OnDuty employee to appear in the roster.
-  const activeSessions = await prisma_Connector.onduty.findMany({
+  const activeSessions = (await prisma_Connector.on_duty.findMany({
     where: {
-      compCode: access.COMPCODE,
-      idCard: { in: access.allowedUserIds },
-      inOut: 'IN',
+      comp_code: access.COMPCODE,
+      id_card: { in: access.allowedUserIds },
+      in_out: 'IN',
+      AND: [getCurrentOndutyDateWhere()],
     },
-    orderBy: { createdAt: 'desc' },
-    select: { idCard: true, docId: true },
-  });
+    orderBy: { created_at: 'desc' },
+    select: { id_card: true, doc_id: true },
+  })).map(normalizePrismaOnDuty);
   const activeDocByUser = new Map();
   for (const session of activeSessions) {
     if (!activeDocByUser.has(session.idCard)) {
@@ -1050,10 +1165,15 @@ export async function get_live_location(req, res) {
       return res.status(403).json({ status: 0, message: 'You cannot view this employee location.' });
     }
 
-    const activeOnduty = await prisma_Connector.onduty.findFirst({
-      where: { compCode: access.COMPCODE, idCard: userId, inOut: 'IN' },
-      orderBy: { createdAt: 'desc' },
-    });
+    const activeOnduty = normalizePrismaOnDuty(await prisma_Connector.on_duty.findFirst({
+      where: {
+        comp_code: access.COMPCODE,
+        id_card: userId,
+        in_out: 'IN',
+        AND: [getCurrentOndutyDateWhere()],
+      },
+      orderBy: { created_at: 'desc' },
+    }));
 
     // Punched-out employees have no active session and must not expose a live
     // location, regardless of any stale tracker or location rows.
@@ -1065,10 +1185,10 @@ export async function get_live_location(req, res) {
 
     let latestLocation = null;
     if (currentDocId) {
-      latestLocation = await prisma_Connector.location.findFirst({
-        where: { compCode: access.COMPCODE, userId: userId, docId: currentDocId },
-        orderBy: { timeStamp: 'desc' },
-      });
+      latestLocation = normalizePrismaLocation(await prisma_Connector.location.findFirst({
+        where: { comp_code: access.COMPCODE, user_id: userId, doc_id: currentDocId },
+        orderBy: { time_stamp: 'desc' },
+      }));
     }
 
     if (
@@ -1131,9 +1251,9 @@ export async function requestReachedOut(req, res) {
   const Idcard = String(req?.headers?.idcard);
 
   try {
-    const currentOnduty = await prisma_Connector.onduty.findFirst({
-      where: { docId: docid, idCard: Idcard, compCode: COMPCODE }
-    });
+    const currentOnduty = normalizePrismaOnDuty(await prisma_Connector.on_duty.findFirst({
+      where: { doc_id: docid, id_card: Idcard, comp_code: COMPCODE }
+    }));
 
     if (!currentOnduty) {
       return res.json({ status: 0, message: "Onduty record not found" });
@@ -1145,27 +1265,27 @@ export async function requestReachedOut(req, res) {
     // on Reached unless a legacy client explicitly supplies a valid pair/address.
     const outLocationData = readOptionalOndutyOutLocation(reset);
 
-    const result = await prisma_Connector.onduty?.update({
-      where: { docId: docid },
-      data: {
+    const result = normalizePrismaOnDuty(await prisma_Connector.on_duty?.update({
+      where: { doc_id: docid },
+      data: toSnakeCaseFields({
         ...(reset.end_km != null || reset.endKm != null ? { endKm: String(reset.endKm ?? reset.end_km) } : {}),
         ...(reset.Evechilekm != null || reset.endVehicleKm != null ? { endVehicleKm: String(reset.endVehicleKm ?? reset.Evechilekm) } : {}),
         ...(outLocationData || {}),
         inOut: "OUT",
         updatedAt: new Date()
-      }
-    });
+      })
+    }));
 
     if (result?.id) {
       const vNo = VEHICLENO || result.vehicleNo || "" + Idcard;
       if (endKmVal) {
-        await prisma_Connector?.vechilekm?.upsert({
-          where: { vehicleNo: vNo },
-          create: { km: String(endKmVal), vehicleNo: vNo, compCode: COMPCODE },
-          update: { km: String(endKmVal), compCode: COMPCODE }
+        await prisma_Connector?.vechile_km?.upsert({
+          where: { vehicle_no: vNo },
+          create: { km: String(endKmVal), vehicle_no: vNo, comp_code: COMPCODE },
+          update: { km: String(endKmVal), comp_code: COMPCODE }
         });
       }
-      await prisma_Connector?.trackers?.updateMany({ where: { userId: Idcard }, data: { endDocId: "" } });
+      await prisma_Connector?.trackers?.updateMany({ where: { user_id: Idcard }, data: { end_doc_id: "" } });
       res.json({ status: 1, data: mapOnduty(result) });
     } else {
       res.json({ status: 0, data: {} });
@@ -1185,21 +1305,23 @@ export async function get_reached(req, res) {
   const endOfDay = new Date(today.setHours(23, 59, 59, 999));
 
   try {
-    const data = await prisma_Connector?.trackers?.findUnique({ where: { userId: Idcard } });
+    const data = normalizePrismaTracker(await prisma_Connector?.trackers?.findUnique({
+      where: { user_id: Idcard },
+    }));
     const targetDocId = data?.endDocId || data?.endDocid;
     if (!targetDocId) {
       return res.json({ status: 0, data: {} });
     }
-    const result = await prisma_Connector.onduty.findFirst({
+    const result = normalizePrismaOnDuty(await prisma_Connector.on_duty.findFirst({
       where: {
-        compCode: COMPCODE,
-        docId: targetDocId,
-        inOut: "OUT",
-        endVehicleKm: null,
+        comp_code: COMPCODE,
+        doc_id: targetDocId,
+        in_out: "OUT",
+        end_vehicle_km: null,
         create: 1,
-        createdAt: { gte: startOfDay, lte: endOfDay }
+        created_at: { gte: startOfDay, lte: endOfDay }
       }
-    });
+    }));
     if (result?.endVehicleKm) {
       res.json({ status: 0, data: {} });
     } else if (result) {
@@ -1252,15 +1374,15 @@ export async function get_history_location(req, res) {
     const allowedIds = requestedUserId ? [requestedUserId] : access.allowedUserIds;
 
     // Retrieve available trip dates for this employee so the UI can navigate between dates
-    const tripDatesRows = await prisma_Connector.onduty.findMany({
+    const tripDatesRows = (await prisma_Connector.on_duty.findMany({
       where: {
-        compCode: access.COMPCODE,
-        idCard: { in: allowedIds },
+        comp_code: access.COMPCODE,
+        id_card: { in: allowedIds },
       },
-      select: { docDate: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
+      select: { doc_date: true, created_at: true },
+      orderBy: { created_at: 'desc' },
       take: 60,
-    });
+    })).map(normalizePrismaOnDuty);
     const availableDates = Array.from(new Set(
       tripDatesRows.map(r => (r.docDate || r.createdAt)?.toISOString()?.slice(0, 10)).filter(Boolean)
     ));
@@ -1285,30 +1407,30 @@ export async function get_history_location(req, res) {
       { groupedData: {}, docIds: [] },
     );
 
-    const dbResults = await prisma_Connector.location.findMany({
+    const dbResults = (await prisma_Connector.location.findMany({
       where: {
-        compCode: access.COMPCODE,
-        userId: { in: allowedIds },
-        docId: { not: null },
-        createdAt: { gte: startOfDay, lte: endOfDay },
+        comp_code: access.COMPCODE,
+        user_id: { in: allowedIds },
+        doc_id: { not: null },
+        created_at: { gte: startOfDay, lte: endOfDay },
       },
-      orderBy: { createdAt: 'asc' },
-    });
+      orderBy: { created_at: 'asc' },
+    })).map(normalizePrismaLocation);
 
     const { groupedData, docIds } = groupByDocId(dbResults);
 
     // Also retrieve onduty trips for this date to ensure start and end check-in/out route points are present
-    const ondutyTrips = await prisma_Connector.onduty.findMany({
+    const ondutyTrips = (await prisma_Connector.on_duty.findMany({
       where: {
-        compCode: access.COMPCODE,
-        idCard: { in: allowedIds },
+        comp_code: access.COMPCODE,
+        id_card: { in: allowedIds },
         OR: [
-          { docDate: { gte: startOfDay, lte: endOfDay } },
-          { createdAt: { gte: startOfDay, lte: endOfDay } },
+          { doc_date: { gte: startOfDay, lte: endOfDay } },
+          { created_at: { gte: startOfDay, lte: endOfDay } },
         ],
       },
-      orderBy: { createdAt: 'asc' },
-    });
+      orderBy: { created_at: 'asc' },
+    })).map(normalizePrismaOnDuty);
 
     for (const trip of ondutyTrips) {
       const docId = trip.docId;
@@ -1473,7 +1595,9 @@ export async function requestOndutyOut(req, res) {
     }
 
     // 2. Check record exists
-    const existing = await prisma_Connector.onduty.findUnique({ where: { docId: docid } });
+    const existing = normalizePrismaOnDuty(await prisma_Connector.on_duty.findUnique({
+      where: { doc_id: docid },
+    }));
 
     if (!existing) {
       return res.status(404).json({ status: 0, message: `No onduty record found for docid: ${docid}` });
@@ -1495,56 +1619,65 @@ export async function requestOndutyOut(req, res) {
 
     // MySQL checkout and tracker state are one local transaction.
     const toOnduty = reset.to_onduty === true || reset.to_onduty === 'true' || reset.toOnduty === true;
-    const result = await prisma_Connector.$transaction(async tx => {
-      const record = await tx.onduty.update({
-        where: { docId: docid },
-        data: {
+    const saved = await prisma_Connector.$transaction(async tx => {
+      const record = normalizePrismaOnDuty(await tx.on_duty.update({
+        where: { doc_id: docid },
+        data: toSnakeCaseFields({
           ...outLocationData, outTime: out_time,
           endKm: reset.end_km != null ? String(reset.end_km) : (reset.endKm != null ? String(reset.endKm) : null),
           endVehicleKm: reset.Evechilekm != null ? String(reset.Evechilekm) : (reset.endVehicleKm != null ? String(reset.endVehicleKm) : null),
           toOnduty, inOut: 'OUT', updatedAt: new Date(),
-        },
-      });
+        }),
+      }));
       await tx.trackers.upsert({
-        where: { userId: Idcard },
-        create: { userId: Idcard, isLive: false, compCode: COMPCODE, docId: null, endDocId: toOnduty ? null : docid },
-        update: { isLive: false, compCode: COMPCODE, docId: null, endDocId: toOnduty ? '' : docid },
+        where: { user_id: Idcard },
+        create: { user_id: Idcard, is_live: false, comp_code: COMPCODE, doc_id: null, end_doc_id: toOnduty ? null : docid },
+        update: { is_live: false, comp_code: COMPCODE, doc_id: null, end_doc_id: toOnduty ? '' : docid },
       });
-      return record;
+
+      const sql = `
+        UPDATE ONDUTY
+        SET
+          OUT_LOCATION  = :OUT_LOCATION,
+          OUT_LATITUDE  = :OUT_LATITUDE,
+          OUT_LONGTIUDE = :OUT_LONGTIUDE,
+          OUT_TIME      = :OUT_TIME,
+          END_KM        = :END_KM,
+          INOUT         = 'OUT',
+          TO_ONDUTY     = :TO_ONDUTY,
+          UPDATEDAT     = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
+          UPDATE_FLAG   = 1
+        WHERE DOCID    = :DOCID
+          AND COMPCODE = :COMPCODE
+      `;
+      const oracleBinds = {
+        OUT_LOCATION: record.outLocation ?? null,
+        OUT_LATITUDE: record.outLatitude ?? null,
+        OUT_LONGTIUDE: record.outLongtiude ?? null,
+        OUT_TIME: record.outTime ?? null,
+        END_KM: record.endKm ?? null,
+        TO_ONDUTY: record.toOnduty ? 1 : 0,
+        UPDATEDAT: formatDateToOracle(record.updatedAt),
+        DOCID: record.docId,
+        COMPCODE,
+      };
+      const outboxId = await enqueueOndutyOracleWrite(tx, {
+        kind: 'OUT',
+        sql,
+        binds: oracleBinds,
+        updatedAt: record.updatedAt,
+      });
+      return { record, outboxId };
     });
-    savedResult = result;
+    savedResult = saved.record;
 
-    // Oracle sync follows any pending IN for this document.
-    const sql = `
-      UPDATE ONDUTY
-      SET
-        OUT_LOCATION  = :OUT_LOCATION,
-        OUT_LATITUDE  = :OUT_LATITUDE,
-        OUT_LONGTIUDE = :OUT_LONGTIUDE,
-        OUT_TIME      = :OUT_TIME,
-        END_KM        = :END_KM,
-        INOUT         = 'OUT',
-        TO_ONDUTY     = :TO_ONDUTY,
-        UPDATEDAT     = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
-        UPDATE_FLAG   = 1
-      WHERE DOCID    = :DOCID
-        AND COMPCODE = :COMPCODE
-    `;
-
-    const oracleBinds = {
-      OUT_LOCATION: result?.outLocation ?? null,
-      OUT_LATITUDE: result?.outLatitude ?? null,
-      OUT_LONGTIUDE: result?.outLongtiude ?? null,
-      OUT_TIME: result?.outTime ?? null,
-      END_KM: result?.endKm ?? null,
-      TO_ONDUTY: result?.toOnduty ? 1 : 0,
-      UPDATEDAT: formatDateToOracle(result.updatedAt),
-      DOCID: result?.docId,
-      COMPCODE: COMPCODE,
-    };
-
-    const oracleSync = await submitOndutyOracleWrite({ kind: 'OUT', sql, binds: oracleBinds, updatedAt: result.updatedAt });
-    return res.status(200).json({ status: 1, data: mapOnduty(result), isNext: toOnduty,
+    const oracleSync = await submitOndutyOracleWrite({
+      outboxId: saved.outboxId,
+      docId: savedResult.docId,
+      compCode: COMPCODE,
+      kind: 'OUT',
+    });
+    return res.status(200).json({ status: 1, data: mapOnduty(savedResult), isNext: toOnduty,
       message: 'OnDuty OUT submitted successfully.', oracleSync });
 
   } catch (err) {
@@ -1561,7 +1694,7 @@ export async function requestOndutyOut(req, res) {
     if (err.code === 'P2003') {
       const field = String(err.meta?.field_name || '');
       let message = 'Unable to complete request because a related record was not found.';
-      if (field.includes('userId')) {
+      if (field.includes('userId') || field.includes('user_id')) {
         message = 'User profile not found. Please log out, sign in again, or contact your administrator.';
       } else if (field.includes('category')) {
         message = 'Selected on-duty category is invalid. Please select a valid category and try again.';
@@ -1622,9 +1755,9 @@ export async function requestonduty_Approval(req, res) {
     }
 
     // 2. Check record exists
-    const existing = await prisma_Connector.onduty.findUnique({
-      where: { docId: docid },
-    });
+    const existing = normalizePrismaOnDuty(await prisma_Connector.on_duty.findUnique({
+      where: { doc_id: docid },
+    }));
 
     if (!existing) {
       return res.status(404).json({
@@ -1634,52 +1767,62 @@ export async function requestonduty_Approval(req, res) {
     }
 
     // 3. Prisma UPDATE
-    const result = await prisma_Connector.onduty.update({
-      where: { docId: docid },
-      data: {
-        approvalStatus: p_app,
-        approvedBy: approvedBy ?? null,
-        rejectBy: rejectBy ?? null,
-        rejectReason: reject_reason ?? null,
-        updatedAt: new Date(),
-      },
+    const saved = await prisma_Connector.$transaction(async tx => {
+      const result = normalizePrismaOnDuty(await tx.on_duty.update({
+        where: { doc_id: docid },
+        data: {
+          approval_status: p_app,
+          approved_by: approvedBy ?? null,
+          reject_by: rejectBy ?? null,
+          reject_reason: reject_reason ?? null,
+          updated_at: new Date(),
+        },
+      }));
+
+      if (!result?.id) {
+        const error = new Error('Prisma update failed.');
+        error.code = 'ON_DUTY_UPDATE_FAILED';
+        throw error;
+      }
+
+      const sql = `
+        UPDATE ONDUTY
+        SET
+          APPROVALSTATUS = :APPROVALSTATUS,
+          APPROVEDBY     = :APPROVEDBY,
+          REJECTBY       = :REJECTBY,
+          REJECT_REASON  = :REJECT_REASON,
+          UPDATEDAT      = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
+          UPDATE_FLAG    = 1
+        WHERE DOCID    = :DOCID
+          AND COMPCODE = :COMPCODE
+      `;
+      const oracleBinds = {
+        APPROVALSTATUS: p_app,
+        APPROVEDBY: approvedBy ?? null,
+        REJECTBY: rejectBy ?? null,
+        REJECT_REASON: reject_reason ?? null,
+        UPDATEDAT: formatDateToOracle(result.updatedAt),
+        DOCID: docid,
+        COMPCODE,
+      };
+      const outboxId = await enqueueOndutyOracleWrite(tx, {
+        kind: 'APPROVAL',
+        sql,
+        binds: oracleBinds,
+        updatedAt: result.updatedAt,
+      });
+      return { result, outboxId };
     });
 
-    if (!result?.id) {
-      return res.status(500).json({
-        status: 0,
-        message: "Prisma update failed.",
-      });
-    }
-
-    savedResult = result;
-    // Use the same per-document queue so approval cannot overtake IN.
-
-    const sql = `
-      UPDATE ONDUTY
-      SET
-        APPROVALSTATUS = :APPROVALSTATUS,
-        APPROVEDBY     = :APPROVEDBY,
-        REJECTBY       = :REJECTBY,
-        REJECT_REASON  = :REJECT_REASON,
-        UPDATEDAT      = TO_DATE(:UPDATEDAT, 'YYYY-MM-DD HH24:MI:SS'),
-        UPDATE_FLAG    = 1
-      WHERE DOCID    = :DOCID
-        AND COMPCODE = :COMPCODE
-    `;
-
-    const oracleBinds = {
-      APPROVALSTATUS: p_app,
-      APPROVEDBY: approvedBy ?? null,
-      REJECTBY: rejectBy ?? null,
-      REJECT_REASON: reject_reason ?? null,
-      UPDATEDAT: formatDateToOracle(result.updatedAt),
-      DOCID: docid,
-      COMPCODE: COMPCODE,
-    };
-
-    const oracleSync = await submitOndutyOracleWrite({ kind: 'APPROVAL', sql, binds: oracleBinds, updatedAt: result.updatedAt });
-    return res.status(200).json({ status: 1, data: mapOnduty(result), message: `OnDuty ${p_app} successfully.`, oracleSync });
+    savedResult = saved.result;
+    const oracleSync = await submitOndutyOracleWrite({
+      outboxId: saved.outboxId,
+      docId: savedResult.docId,
+      compCode: COMPCODE,
+      kind: 'APPROVAL',
+    });
+    return res.status(200).json({ status: 1, data: mapOnduty(savedResult), message: `OnDuty ${p_app} successfully.`, oracleSync });
 
   } catch (err) {
     logServiceError('OnDutyService:requestonduty_Approval', err, req);
@@ -1706,7 +1849,9 @@ export async function get_all_Onduty_reason(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
 
   try {
-    const result = await prisma_Connector.ondutyMaster.findMany({ where: { compCode: COMPCODE } });
+    const result = (await prisma_Connector.on_duty_master.findMany({
+      where: { comp_code: COMPCODE },
+    })).map(normalizePrismaOnDutyMaster);
     res.json({ status: 1, data: mapOndutyMasterList(result) });
   }
   catch (err) {

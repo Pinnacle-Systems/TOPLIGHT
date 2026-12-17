@@ -699,11 +699,17 @@ export async function getFilterEmployees(req,res) {
              const admin=req?.query?.admin
               try {
               
-                const result = await prisma_Connector.user.findMany({select:{idCard:true},where:admin ? {idCard:{not:"undefined"}} : {hod}})
+                const result = await prisma_Connector.user.findMany({
+                    select: { id_card: true },
+                    where: admin ? { id_card: { not: "undefined" } } : { hod },
+                });
 
                 console.log("userlog",result);
                 
-                  return res.json({ statusCode: 0, data: result.map(u => ({ ...u, Idcard: u.idCard })) })
+                  return res.json({
+                    statusCode: 0,
+                    data: result.map(({ id_card }) => ({ idCard: id_card, Idcard: id_card })),
+                  })
                  
             }
             catch (err) {
@@ -1089,7 +1095,10 @@ export async function getUserMobData(req,res) {
       try {
         const sql =
             `SELECT * FROM MOBUSERVIEW  where IDCARD=:Idcard and GCOMPCODE=:GCOMPCODE`
-        const fcm_data=await prisma_Connector?.user?.findUnique({where:{idCard:Idcard},select:{fcm:true,level:true}})
+        const fcm_data = await prisma_Connector?.user?.findUnique({
+          where: { id_card: Idcard },
+          select: { fcm: true, level: true },
+        });
         
    
         const result = await connection.execute(sql,{GCOMPCODE,Idcard})

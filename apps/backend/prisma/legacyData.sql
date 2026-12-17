@@ -25,10 +25,6 @@ INSERT IGNORE INTO `OndutyMaster` (`id`, `name`, `active`, `compCode`) VALUES
   (3, 'ONDUTY', 'Yes', 'TLT'),
   (4, 'COMPANY VISIT', 'Yes', 'TLT');
 
--- PermissionDocId (1 rows)
-INSERT INTO `PermissionDocId` (`id`, `count`) VALUES
-  (1, 1057);
-
 -- Role (5 rows)
 INSERT INTO `Role` (`id`, `name`, `compCode`, `active`, `defaultRole`) VALUES
   (2, 'USER@TLT', 'TLT', 'Yes', 0),

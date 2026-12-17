@@ -1,4 +1,11 @@
 import { mapRole, mapUser } from "../utils/responseMapper.js";
+import {
+    normalizePrismaRole,
+    normalizePrismaSettings,
+    normalizePrismaUser,
+    normalizePrismaUserLog,
+    toSnakeCaseFields,
+} from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
 import bcrypt from "bcryptjs"
 import { getConnection } from "../constants/dbConnection.js";
@@ -10,14 +17,17 @@ import fs from "fs"
 import path from "path";
 import fetch  from  "node-fetch"
 
-
 export async function login(req, res) {
     // const connection = await getConnection(res)
     const {deviceName,MobileIP, username, password,COMPCODE } = req.body
     if (!username) return res.json({ statusCode: 1, message: "Username is Required" })
     if (!password) return res.json({ statusCode: 1, message: "Password is Required" });
 
-    const sql =await prisma_Connector.user.findFirst({where:{userName:username},include:{companies:true}})
+    const userRecord = await prisma_Connector.user.findFirst({
+      where: { user_name: username },
+      include: { companies: true },
+    });
+    const sql = normalizePrismaUser(userRecord);
 
    
     if (!sql?.userName && !sql?.username) return res.json({ statusCode: 1, message: "Username Doesn't Exist" })
@@ -56,13 +66,13 @@ export async function login(req, res) {
   
     // await connection.close()
     const finalUserName = sql.userName || sql.username || username;
-    await prisma_Connector?.userLog.create({
+    await prisma_Connector?.user_log.create({
       data: {
-        mobileName: deviceName || 'Mobile App',
-        mobileIp: MobileIP || '',
+        mobile_name: deviceName || 'Mobile App',
+        mobile_ip: MobileIP || '',
         user: finalUserName,
-        compCode: COMPCODE || (sql.companies?.[0]?.companyCode || ''),
-        idCard: sql?.idCard || '',
+        comp_code: COMPCODE || (sql.companies?.[0]?.companyCode || ''),
+        id_card: sql?.idCard || '',
         type: "Login"
       }
     });
@@ -76,9 +86,9 @@ export async function login(req, res) {
 
 export async function UserLogs(req,res){
   try {
-    const rawData = await prisma_Connector.userLog.findMany({
+    const rawData = (await prisma_Connector.user_log.findMany({
       orderBy: { date: 'desc' },
-    })
+    })).map(normalizePrismaUserLog);
     // Resolve any logs missing user name from User table via idCard
     const missingCards = [
       ...new Set(
@@ -92,11 +102,11 @@ export async function UserLogs(req,res){
     if (missingCards.length > 0) {
       try {
         const users = await prisma_Connector.user.findMany({
-          where: { idCard: { in: missingCards } },
-          select: { idCard: true, userName: true },
+          where: { id_card: { in: missingCards } },
+          select: { id_card: true, user_name: true },
         });
         users.forEach(u => {
-          if (u.idCard) userMap[String(u.idCard).trim()] = u.userName;
+          if (u.id_card) userMap[String(u.id_card).trim()] = u.user_name;
         });
       } catch (lookupErr) {
         console.warn('[UserLogs] Error resolving user names:', lookupErr?.message);
@@ -170,9 +180,9 @@ export async function create(req, res) {
 
     try {
         const userNameResult = await prisma_Connector.user.findFirst({
-            where: { userName: userTargetName }
+            where: { user_name: userTargetName }
         });
-        if (userNameResult?.userName) {
+        if (userNameResult?.user_name) {
             return res.json({ statusCode: 1, message: 'UserName Already Exists' });
         }
 
@@ -183,34 +193,34 @@ export async function create(req, res) {
                 const cId = String(item.companyId || item.companyid || item.COMPID || item.gtcompmastid || item.GTCOMPMASTID || '').trim();
                 const gComp = item.gComp || item.GCOMP || undefined;
                 return {
-                    companyCode: cCode,
-                    companyId: cId && cId !== 'undefined' && cId !== 'null' ? cId : (cCode || '0'),
-                    ...(gComp ? { gComp: String(gComp) } : {})
+                    company_code: cCode,
+                    company_id: cId && cId !== 'undefined' && cId !== 'null' ? cId : (cCode || '0'),
+                    ...(gComp ? { g_comp: String(gComp) } : {})
                 };
-            }).filter(c => c.companyCode)
+            }).filter(c => c.company_code)
             : [];
 
         const saltRounds = 10;
         const hashedPassword = await bcrypt.hash(password, saltRounds);
 
         const userCreationData = {
-            userName: userTargetName,
-            roleId: roleId || undefined,
-            otpEmail: userTargetOtpEmail,
+            user_name: userTargetName,
+            role_id: roleId || undefined,
+            otp_email: userTargetOtpEmail,
             password: hashedPassword,
             email: email || undefined,
-            idCard: userTargetIdCard,
+            id_card: userTargetIdCard,
             hod: hod || undefined,
             hr: hr || undefined,
             approval: approval || 'HOD',
             level: level || 'user',
-            isAdmin: Boolean(isAdmin),
+            is_admin: Boolean(isAdmin),
             ...(normalizedCompanies.length > 0 ? { companies: { create: normalizedCompanies } } : {})
         };
 
-        const UserCreation = await prisma_Connector.user.create({
+        const UserCreation = normalizePrismaUser(await prisma_Connector.user.create({
             data: userCreationData
-        });
+        }));
 
         return res.json({ 
             statusCode: 0, 
@@ -234,7 +244,7 @@ export async function get_hod_token(req, res) {
     const hod=req?.query?.hod
 
     try {
-        const result =await prisma_Connector.user.findUnique({where:{idCard:hod},select:{
+        const result =await prisma_Connector.user.findUnique({where:{id_card:hod},select:{
             fcm:true
         }})
 
@@ -252,7 +262,7 @@ export async function get_hod_token(req, res) {
 export async function get_fcm_token(req, res) {
     const Idcard=req?.query?.Idcard
     try {
-        const result =await prisma_Connector.user.findUnique({where:{idCard:Idcard},select:{
+        const result =await prisma_Connector.user.findUnique({where:{id_card:Idcard},select:{
             fcm:true
         }})
 
@@ -300,7 +310,10 @@ export async function get(req, res) {
     const connection = await getConnection(res)
     try {
         
-        const result =await prisma_Connector.user.findMany({include:{companies:true,role:true},where:{active:true}})
+        const result = (await prisma_Connector.user.findMany({
+            include: { companies: true, role: true },
+            where: { active: true },
+        })).map(normalizePrismaUser);
 
         let empMap = {};
         try {
@@ -365,8 +378,8 @@ const fcm=req.body?.fcm
     
     try {
        if(Idcard && fcm){
-        const result =await prisma_Connector.user.update({where:{idCard:Idcard},data:{fcm}})
-        return res.json({ statusCode: 0, data:result })
+        const result = await prisma_Connector.user.update({ where: { id_card: Idcard }, data: { fcm } });
+        return res.json({ statusCode: 0, data: normalizePrismaUser(result) })
        }
 
        return res.json({ statusCode: 500, data:{},mesage:"Id Not Found" })
@@ -519,7 +532,7 @@ export async function getUserImage(req, res) {
 
     try {
 
-       var pic=await prisma_Connector?.user?.findFirst({where:{userName:USERNAME}})
+       var pic=await prisma_Connector?.user?.findFirst({where:{user_name:USERNAME}})
        console.log(pic);
        
        if(pic?.pic){
@@ -599,7 +612,7 @@ export async function UploadImage(req, res) {
       }
       
       
-     var result= await prisma_Connector?.user.update({data:{pic:req?.file?.filename},where:{idCard:req?.headers?.idcard}})
+     var result= await prisma_Connector?.user.update({data:{pic:req?.file?.filename},where:{id_card:req?.headers?.idcard}})
   
 
 
@@ -655,17 +668,17 @@ export async function getDesignation(req, res) {
 export async function getCreatedRolesOnPage(req, res) {
       const COMPCODE = String(req?.headers?.compcode || '').toUpperCase();
     try { 
-        const queryWhere = { roleOnPage: { some: {} } };
+        const queryWhere = { role_on_page: { some: {} } };
         if (COMPCODE && COMPCODE !== 'UNDEFINED' && COMPCODE !== 'NULL') {
-            queryWhere.compCode = COMPCODE;
+            queryWhere.comp_code = COMPCODE;
         }
         const result = await prisma_Connector.role.findMany({
             where: queryWhere,
-            select: { name: true, id: true, active: true, roleOnPage: true }
+            select: { name: true, id: true, active: true, role_on_page: true }
         });
        
    
-        res.json({ status: 1, data: (result || []).map(mapRole) });
+        res.json({ status: 1, data: (result || []).map(role => mapRole(normalizePrismaRole(role))) });
     } catch (error) {
     logServiceError('UserService:getCreatedRolesOnPage', error, req);
         console.error('Error fetching roles:', error);
@@ -683,20 +696,18 @@ export async function getRolesOnPage(req, res) {
       const {RoleId}=req?.query
   
     try { 
-        const result = await prisma_Connector.roleOnPage.findMany({
-            where: RoleId ? {roleName:RoleId}: {  },
+        const result = await prisma_Connector.role_on_page.findMany({
+            where: RoleId ? {role_name:RoleId}: {  },
         });
         const filterResult = result?.map((data) => {
-           
-            
          return {
             dbid:data?.id,
-            id: data?.roleId,
+            id: data?.role_id,
             create: data?.create,
             read: data?.read,
             delete: data?.delete,
             edit: data?.edit,
-            isdefault: data?.isDefault ?? data?.isdefault ?? false,
+            isdefault: data?.is_default ?? false,
             link: data?.link
         }});
 
@@ -726,22 +737,22 @@ export async function getUserRolesOnPage(req, res) {
     try {
         const queryWhere = { name: RoleId };
         if (COMPCODE && COMPCODE !== 'UNDEFINED' && COMPCODE !== 'NULL') {
-            queryWhere.compCode = COMPCODE;
+            queryWhere.comp_code = COMPCODE;
         }
 
         const result = await prisma_Connector.role.findMany({
             where: queryWhere,
-            select: { roleOnPage: true }
+            select: { role_on_page: true }
         });
 
-        const rolePages = result[0]?.roleOnPage || [];
+        const rolePages = result[0]?.role_on_page || [];
         const filterResult = rolePages.map((data) => ({
-            id: data?.roleId,
+            id: data?.role_id,
             create: data?.create,
             read: data?.read,
             delete: data?.delete,
             edit: data?.edit,
-            isdefault: data?.isDefault ?? data?.isdefault ?? false,
+            isdefault: data?.is_default ?? false,
             link: data?.link
         }));
 
@@ -789,21 +800,21 @@ export async function createRoleOnPage(req, res) {
             const isdefault = Boolean(pagePermissions.isdefault ?? pagePermissions.isDefault);
 
             insertPromises.push({
-                roleId: role.id,
-                roleName,
+                role_id: role.id,
+                role_name: roleName,
                 link: page,
                 read,
                 create,
                 edit,
                 delete: del,
-                isDefault: isdefault,
+                is_default: isdefault,
             });
         }
 
         // Clean up any existing permissions for this role and insert fresh ones in a transaction
         const [deleteResult, createResult] = await prisma_Connector.$transaction([
-            prisma_Connector.roleOnPage.deleteMany({ where: { roleName } }),
-            prisma_Connector.roleOnPage.createMany({ data: insertPromises })
+            prisma_Connector.role_on_page.deleteMany({ where: { role_name: roleName } }),
+            prisma_Connector.role_on_page.createMany({ data: insertPromises })
         ]);
 
         return res.json({
@@ -849,28 +860,28 @@ export async function UpdateRoleOnPage(req, res) {
                         create: Boolean(create),
                         edit: Boolean(edit),
                         delete: Boolean(del),
-                        isDefault: Boolean(isdefault ?? isDefault),
-                        roleName: roleName,
+                        is_default: Boolean(isdefault ?? isDefault),
+                        role_name: roleName,
                         link: page,
-                        ...(role ? { roleId: role.id } : {})
+                        ...(role ? { role_id: role.id } : {})
                     };
 
                     if (dbid && Number(dbid) > 0) {
-                        return await prisma_Connector.roleOnPage.update({
+                        return await prisma_Connector.role_on_page.update({
                             where: { id: Number(dbid) },
                             data: upsertData
                         });
                     } else {
-                        const existing = await prisma_Connector.roleOnPage.findFirst({
-                            where: { roleName, link: page }
+                        const existing = await prisma_Connector.role_on_page.findFirst({
+                            where: { role_name: roleName, link: page }
                         });
                         if (existing) {
-                            return await prisma_Connector.roleOnPage.update({
+                            return await prisma_Connector.role_on_page.update({
                                 where: { id: existing.id },
                                 data: upsertData
                             });
                         } else {
-                            return await prisma_Connector.roleOnPage.create({
+                            return await prisma_Connector.role_on_page.create({
                                 data: upsertData
                             });
                         }
@@ -924,18 +935,18 @@ export async function getCompanyCode(req,res) {
 
     if (Idcard) {
         try {
-            const allocatedCompanies = await prisma_Connector.companyCode.findMany({
-                where: { idCard: String(Idcard) },
-                select: { companyCode: true, companyId: true },
-                orderBy: { companyCode: 'asc' },
+            const allocatedCompanies = await prisma_Connector.company_code.findMany({
+                where: { id_card: String(Idcard) },
+                select: { company_code: true, company_id: true },
+                orderBy: { company_code: 'asc' },
             });
 
             return res.json({
                 statusCode: 0,
                 data: allocatedCompanies.map(company => ({
-                    id: company.companyCode,
-                    value: company.companyCode,
-                    COMPID: company.companyId,
+                    id: company.company_code,
+                    value: company.company_code,
+                    COMPID: company.company_id,
                 })),
             });
         } catch (err) {
@@ -1038,17 +1049,18 @@ export async function getEmployeeIdsWithAtt(req, res) {
     let supervisorName = supervisorId;
     let supervisorLevel = '';
 
-    const supervisorUser = await prisma_Connector?.user?.findFirst({
+    const supervisorRecord = await prisma_Connector?.user?.findFirst({
       where: {
         OR: [
-          { idCard: supervisorId },
-          { userName: supervisorId },
+          { id_card: supervisorId },
+          { user_name: supervisorId },
         ],
       },
       include: {
         companies: true,
       },
     });
+    const supervisorUser = normalizePrismaUser(supervisorRecord);
 
     if (supervisorUser) {
       if (supervisorUser.idCard) supervisorCard = String(supervisorUser.idCard).trim();
@@ -1060,7 +1072,7 @@ export async function getEmployeeIdsWithAtt(req, res) {
       .map(id => String(id || '').trim())
       .filter(Boolean))];
     let prismaIdget = supervisorIds.length > 0
-      ? await prisma_Connector?.user?.findMany({
+      ? ((await prisma_Connector?.user?.findMany({
         where: {
           OR: [
             { hod: { in: supervisorIds } },
@@ -1070,16 +1082,16 @@ export async function getEmployeeIdsWithAtt(req, res) {
         include: {
           companies: true,
         },
-      })
+      })) || []).map(normalizePrismaUser)
       : [];
 
     // Admin access remains role-based; an unassigned HOD/HR never falls back to all employees.
     if ((!prismaIdget || prismaIdget.length === 0) && (supervisorUser?.isAdmin || supervisorLevel === 'admin')) {
-      prismaIdget = await prisma_Connector?.user?.findMany({
+      prismaIdget = ((await prisma_Connector?.user?.findMany({
         include: {
           companies: true,
         },
-      });
+      })) || []).map(normalizePrismaUser);
     }
 
     // Optionally include self
@@ -1387,11 +1399,11 @@ export async function remove(req, res) {
             }).catch(() => {});
 
             if (userRecord.idCard) {
-                await prisma_Connector.companyCode.deleteMany({
-                    where: { idCard: userRecord.idCard }
+                await prisma_Connector.company_code.deleteMany({
+                    where: { id_card: userRecord.id_card }
                 }).catch(() => {});
                 await prisma_Connector.settings.deleteMany({
-                    where: { userId: userRecord.idCard }
+                    where: { user_id: userRecord.id_card }
                 }).catch(() => {});
             }
 
@@ -1404,7 +1416,7 @@ export async function remove(req, res) {
                 where: { id: userId },
                 data: {
                     active: false,
-                    userName: `${userRecord.userName}_deleted_${Date.now()}`
+                    user_name: `${userRecord.user_name}_deleted_${Date.now()}`
                 }
             });
             return res.json({ statusCode: 0, status: 1, message: "User deleted successfully" });
@@ -1431,7 +1443,7 @@ export async function verify_Otp_and_change_pass(req,res){
             const saltRounds = 10;
             const hashedPassword = await bcrypt.hash(NewPass, saltRounds); 
             const changePassword=await prisma_Connector?.user?.update({
-                where:{username},data:{password:hashedPassword}
+                where:{user_name: username},data:{password:hashedPassword}
             })
             if(changePassword?.password){
                 return res?.json({status:1})
@@ -1463,10 +1475,17 @@ const Idcard=req.body?.Idcard
 const data=req.body?.data
 
     try {
-       
-        const result =await prisma_Connector.settings.upsert({where:{userId:Idcard},update:data,create:data}) 
+        const settingsData = {
+            ...toSnakeCaseFields(data),
+            user_id: Idcard,
+        };
+        const result = await prisma_Connector.settings.upsert({
+            where: { user_id: Idcard },
+            update: settingsData,
+            create: settingsData,
+        });
         
-        return res.json({ statusCode: 1, data:result })
+        return res.json({ statusCode: 1, data: normalizePrismaSettings(result) })
       
 
     //    return res.json({ statusCode: 500, data:{},mesage:"Id Not Found" })
@@ -1508,7 +1527,9 @@ const connection = await getConnection(res)
                 return keyValuePair;
                });
        
-           const result = Idcard ? await prisma_Connector.user.findUnique({where:{idCard:Idcard}})  : {}
+           const result = Idcard
+            ? normalizePrismaUser(await prisma_Connector.user.findUnique({ where: { id_card: Idcard } }))
+            : {};
             var data= transformedResult ? Object.assign(result,...transformedResult) : {}
         
         return res.json({ statusCode: 1, data })
@@ -1530,7 +1551,9 @@ const compCode=String(req.headers?.compcode).toUpperCase()
 const Idcard=req.query?.Idcard
     try {
        
-        const result = Idcard ? await prisma_Connector.settings.findUnique({where:{userId:Idcard}})  : {}
+        const result = Idcard
+            ? normalizePrismaSettings(await prisma_Connector.settings.findUnique({ where: { user_id: Idcard } }))
+            : {};
         
         return res.json({ statusCode: 0, data:result })
       

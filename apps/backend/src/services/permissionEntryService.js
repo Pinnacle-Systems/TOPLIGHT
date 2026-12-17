@@ -4,6 +4,11 @@ import { convert12to24 } from "../utils/timeConverter24h.js";
 import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { mapPermission, mapPermissionMaster, mapPermissionMasterList } from "../utils/responseMapper.js";
+import {
+    normalizePrismaPermissionEntry,
+    normalizePrismaPermissionMaster,
+    toSnakeCaseFields,
+} from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
 
 
@@ -13,18 +18,18 @@ export async function get__per(req, res) {
     const id = req.query?.id;
 
     try {
-        const result = await prisma_Connector.permissionEntry.findMany({
+        const result = await prisma_Connector.permission_entry.findMany({
             where: hod
-                ? { compCode: COMPCODE, OR: [{ hod: hod }, { hr: hod }] }
-                : { compCode: COMPCODE, userId: id },
+                ? { comp_code: COMPCODE, OR: [{ hod: hod }, { hr: hod }] }
+                : { comp_code: COMPCODE, user_id: id },
             include: {
-                createdByUser: { select: { userName: true, idCard: true } },
-                modifiedByUser: { select: { userName: true, idCard: true } },
-                categoryData:true
+                created_by_user: { select: { user_name: true, id_card: true } },
+                modified_by_user: { select: { user_name: true, id_card: true } },
+                category_data: true
             }
         });
         console.log("dddd",result)
-        res.json({ status: 1, data: result.map(mapPermission) });
+        res.json({ status: 1, data: result.map(entry => mapPermission(normalizePrismaPermissionEntry(entry))) });
     } catch (err) {
         logServiceError('PermissionEntryService:get__per', err, req);
         console.log(err);
@@ -39,8 +44,8 @@ export async function get__per_category(req, res) {
     const Qtype = req?.query?.type;
 
     try {
-        const result = await prisma_Connector.permissionMaster.findMany({
-            where: { AND: [{ compCode: COMPCODE }, { pType: Qtype }] }
+        const result = await prisma_Connector.permission_master.findMany({
+            where: { AND: [{ comp_code: COMPCODE }, { p_type: Qtype }] }
         });
         console.log(result);
 
@@ -58,16 +63,17 @@ export async function addPermission_master(req, res) {
     const data = req?.body?.data || {};
     const COMPCODE = String(req?.headers?.compcode).toUpperCase();
     try {
+        const { ptype, pType, ...restData } = data;
+        delete restData.COMPCODE;
         const mappedData = {
-            ...data,
-            compCode: COMPCODE,
-            pType: data.ptype || data.pType,
+            ...toSnakeCaseFields(restData),
+            comp_code: COMPCODE,
+            p_type: ptype || pType,
         };
-        delete mappedData.ptype;
 
-        const result = await prisma_Connector.permissionMaster.create({ data: mappedData });
+        const result = await prisma_Connector.permission_master.create({ data: mappedData });
         if (result?.id) {
-            return res.json({ status: 1, data: mapPermissionMaster(result) });
+            return res.json({ status: 1, data: mapPermissionMaster(normalizePrismaPermissionMaster(result)) });
         } else {
             return res.json({ status: 0, data: null });
         }
@@ -86,10 +92,10 @@ export async function get_user_Permission(req, res) {
     const IdCard = req.query?.IdCard;
 
     try {
-        const result = await prisma_Connector.permissionEntry.findFirst({
-            where: { userId: IdCard, compCode: COMPCODE }
+        const result = await prisma_Connector.permission_entry.findFirst({
+            where: { user_id: IdCard, comp_code: COMPCODE }
         });
-        res.json({ status: 1, data: result });
+        res.json({ status: 1, data: normalizePrismaPermissionEntry(result) });
     } catch (err) {
         logServiceError('PermissionEntryService:get_user_Permission', err, req);
         console.log(err);
@@ -101,14 +107,14 @@ export async function getDocId(req, res) {
     const COMPCODE = String(req?.headers?.compcode).toUpperCase();
 
     try {
-        const result = await prisma_Connector.permissionEntry.findFirst({
+        const result = await prisma_Connector.permission_entry.findFirst({
             orderBy: {
                 id: 'desc',
             },
             select: {
                 id: true,
             },
-            where: { compCode: COMPCODE }
+            where: { comp_code: COMPCODE }
         });
 
         res.json({ status: 1, data: { count: Number(result?.id || 0) + 1 } });
@@ -181,26 +187,26 @@ export async function requestPermission(req, res) {
     try {
         const hodIdStr = String(data.hod).trim();
         const hodUser = await prisma_Connector.user.findFirst({
-            where: { idCard: hodIdStr }
+            where: { id_card: hodIdStr }
         });
         if (!hodUser) {
             await prisma_Connector.user.create({
                 data: {
-                    userName: `hod_${hodIdStr}_${Date.now()}`,
-                    idCard: hodIdStr,
+                    user_name: `hod_${hodIdStr}_${Date.now()}`,
+                    id_card: hodIdStr,
                     level: 'hod',
                 }
             });
         }
         if (hrVal && hrVal !== hodIdStr) {
             const hrUser = await prisma_Connector.user.findFirst({
-                where: { idCard: hrVal }
+                where: { id_card: hrVal }
             });
             if (!hrUser) {
                 await prisma_Connector.user.create({
                     data: {
-                        userName: `hr_${hrVal}_${Date.now()}`,
-                        idCard: hrVal,
+                        user_name: `hr_${hrVal}_${Date.now()}`,
+                        id_card: hrVal,
                         level: 'hr',
                     }
                 });
@@ -215,13 +221,13 @@ export async function requestPermission(req, res) {
     try {
         const userIdStr = String(data.userId).trim();
         const currentUser = await prisma_Connector.user.findFirst({
-            where: { idCard: userIdStr }
+            where: { id_card: userIdStr }
         });
         if (!currentUser) {
             await prisma_Connector.user.create({
                 data: {
-                    userName: data.username || `emp_${userIdStr}_${Date.now()}`,
-                    idCard: userIdStr,
+                    user_name: data.username || `emp_${userIdStr}_${Date.now()}`,
+                    id_card: userIdStr,
                     level: 'user',
                 }
             });
@@ -235,19 +241,19 @@ export async function requestPermission(req, res) {
     try {
         const createdByStr = String(data.createdBy || data.userId).trim();
         if (createdByStr && createdByStr !== String(data.userId).trim()) {
-            const cbUser = await prisma_Connector.user.findFirst({ where: { idCard: createdByStr } });
+            const cbUser = await prisma_Connector.user.findFirst({ where: { id_card: createdByStr } });
             if (!cbUser) {
                 await prisma_Connector.user.create({
-                    data: { userName: `user_${createdByStr}_${Date.now()}`, idCard: createdByStr, level: 'user' }
+                    data: { user_name: `user_${createdByStr}_${Date.now()}`, id_card: createdByStr, level: 'user' }
                 });
             }
         }
         const modifiedByStr = String(data.modified_By || data.userId).trim();
         if (modifiedByStr && modifiedByStr !== createdByStr && modifiedByStr !== String(data.userId).trim()) {
-            const mbUser = await prisma_Connector.user.findFirst({ where: { idCard: modifiedByStr } });
+            const mbUser = await prisma_Connector.user.findFirst({ where: { id_card: modifiedByStr } });
             if (!mbUser) {
                 await prisma_Connector.user.create({
-                    data: { userName: `user_${modifiedByStr}_${Date.now()}`, idCard: modifiedByStr, level: 'user' }
+                    data: { user_name: `user_${modifiedByStr}_${Date.now()}`, id_card: modifiedByStr, level: 'user' }
                 });
             }
         }
@@ -260,9 +266,9 @@ export async function requestPermission(req, res) {
     try {
         const catId = Number(data.category);
         if (catId) {
-            const catExists = await prisma_Connector.permissionMaster.findFirst({ where: { id: catId } });
+            const catExists = await prisma_Connector.permission_master.findFirst({ where: { id: catId } });
             if (!catExists) {
-                const firstCat = await prisma_Connector.permissionMaster.findFirst();
+                const firstCat = await prisma_Connector.permission_master.findFirst();
                 if (firstCat) {
                     data.category = firstCat.id;
                 }
@@ -289,22 +295,22 @@ export async function requestPermission(req, res) {
     try {
         const tempDocid = `TEMP-${Date.now()}-${Math.random()}`;
         const { docid, username, thrs, modified_By, ...cleanData } = data;
-        const initialResult = await prisma_Connector.permissionEntry.create({
+        const initialResult = normalizePrismaPermissionEntry(await prisma_Connector.permission_entry.create({
             data: {
-                ...cleanData,
-                docId: tempDocid,
-                userName: username || data.userName || '',
-                totalHrs: String(thrs || data.totalHrs || ''),
-                modifiedBy: String(modified_By || data.modifiedBy || data.userId || ''),
-                permissionId: String(generateUniqueId_Number()),
+                ...toSnakeCaseFields(cleanData),
+                doc_id: tempDocid,
+                user_name: username || data.userName || '',
+                total_hrs: String(thrs || data.totalHrs || ''),
+                modified_by: String(modified_By || data.modifiedBy || data.userId || ''),
+                permission_id: String(generateUniqueId_Number()),
             }
-        });
+        }));
         const paddedId = initialResult.id.toString().padStart(6, '0');
         const finalDocid = `PER-${paddedId}`;
-        const result = await prisma_Connector.permissionEntry.update({
+        const result = normalizePrismaPermissionEntry(await prisma_Connector.permission_entry.update({
             where: { id: initialResult.id },
-            data: { docId: finalDocid }
-        });
+            data: { doc_id: finalDocid }
+        }));
 
         const Ttime_24 = convert12to24(result?.tTime);
         const FTime_24 = convert12to24(result?.fTime);
@@ -348,10 +354,10 @@ export async function requestPermission(req, res) {
             `;
             const result_auvit = await connection.execute(sql, auvit_data);
             if (result_auvit?.rowsAffected > 0) {
-                await prisma_Connector?.permissionEntry?.update({ where: { docId: result?.docId }, data: { create: 1 } });
+                await prisma_Connector?.permission_entry?.update({ where: { doc_id: result?.docId }, data: { create: 1 } });
                 return res.json({ status: 1, data: mapPermission({ ...result, count: result?.id }) });
             } else {
-                await prisma_Connector?.permissionEntry?.delete({ where: { id: result?.id } });
+                await prisma_Connector?.permission_entry?.delete({ where: { id: result?.id } });
                 return res.json({ status: 0, message: "Could not save permission record to ERP database. Please try again." });
             }
         }
@@ -389,10 +395,10 @@ export async function get_all_Permission_reason(req, res) {
     const COMPCODE = String(req?.headers?.compcode).toUpperCase();
 
     try {
-        const result = await prisma_Connector.permissionMaster.findMany({
-            where: { compCode: COMPCODE }
+        const result = await prisma_Connector.permission_master.findMany({
+            where: { comp_code: COMPCODE }
         });
-        res.json({ status: 1, data: mapPermissionMasterList(result) });
+        res.json({ status: 1, data: mapPermissionMasterList(result.map(normalizePrismaPermissionMaster)) });
     } catch (err) {
         logServiceError('PermissionEntryService:get_all_Permission_reason', err, req);
         console.log(err);
@@ -445,16 +451,16 @@ export async function requestPermission_Approval(req, res) {
         }
 
         // 2. Update Prisma database
-        const result = await prisma_Connector.permissionEntry.update({
-            where: { docId: docid },
+        const result = normalizePrismaPermissionEntry(await prisma_Connector.permission_entry.update({
+            where: { doc_id: docid },
             data: {
-                approvalStatus: p_app,
-                approvedBy: approvedBy || null,
-                rejectBy: rejectBy || null,
-                rejectReason: rejectRemark || null,
+                approval_status: p_app,
+                approved_by: approvedBy || null,
+                reject_by: rejectBy || null,
+                reject_reason: rejectRemark || null,
                 update: 1
             }
-        });
+        }));
 
         await connection.commit();
         return res.json({ status: 1, data: mapPermission(result) });

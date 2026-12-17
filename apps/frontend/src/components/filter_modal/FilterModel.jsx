@@ -7,9 +7,9 @@ import {
   StyleSheet, 
   ScrollView, 
   useWindowDimensions,
-  Platform 
 } from 'react-native';
 import EvilIcons from 'react-native-vector-icons/EvilIcons';
+import { useAppTheme } from '../../theme';
 
 const FilterModal = ({
   modalVisible,
@@ -18,11 +18,13 @@ const FilterModal = ({
   close,
   children,
   style,
-  theme
+  theme: providedTheme
 }) => {
+  const { theme: appTheme } = useAppTheme();
+  const theme = providedTheme || appTheme;
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
-  const  styles = customStyles(theme)
+  const styles = React.useMemo(() => customStyles(theme), [theme]);
 
   const modalWidth = isLandscape ? width * 0.7 : width * 0.9;
   const modalMaxHeight = height * 0.8;

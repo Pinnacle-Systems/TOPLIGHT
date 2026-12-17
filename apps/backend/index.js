@@ -7,6 +7,7 @@ import { createApp } from './src/app.js';
 import { initializeSocket } from './src/sockets/socketHandler.js';
 import { scheduleLocationArchiveCron } from './src/jobs/locationArchiveCron.js';
 import { logServiceError } from './src/utils/logger.js';
+import { startOndutyOracleSyncWorker } from './src/services/ondutyOracleSync.js';
 
 // ── 0. Process-Level Global Error Catch ──────────────────────────────────────
 process.on('unhandledRejection', (reason) => {
@@ -35,6 +36,7 @@ const PORT = process.env.PORT || 8025;
 
 server.listen(PORT, () => {
   console.log(`[TopLight] 🚀 Server is running on port ${PORT}.`);
+  startOndutyOracleSyncWorker();
 });
 
 // ── Backward-Compatibility Exports ───────────────────────────────────────────
