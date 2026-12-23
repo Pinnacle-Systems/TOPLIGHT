@@ -432,15 +432,6 @@ export default function LocationTrackingScreen() {
         }
     }, [displayedStaff, selectedUserId]);
 
-    useEffect(() => {
-        if (mode === 'history' && trips.length === 0 && availableDates.length > 0) {
-            const currentFormatted = moment(date).format('YYYY-MM-DD');
-            if (!availableDates.includes(currentFormatted)) {
-                setDate(moment(availableDates[0], 'YYYY-MM-DD').toDate());
-            }
-        }
-    }, [selectedUserId, availableDates, mode, trips.length, date]);
-
     const mapPoints = livePoint ? [livePoint] : [];
     const lastUpdate = getLocationCaptureTimestamp(livePoint);
     const locationStatus = getLocationStatus(livePoint);
@@ -920,7 +911,7 @@ export default function LocationTrackingScreen() {
                         ) : historyCards.length === 0 ? (
                             <View style={styles.historyState}>
                                 <MaterialCommunityIcons name="calendar-blank-outline" size={42} color={theme.colors.textMuted} />
-                                <Text style={styles.placeholderTitle}>No history for this date</Text>
+                                <Text style={styles.placeholderTitle}>No location data found for this date.</Text>
                                 <Text style={styles.placeholderText}>Choose another available date above.</Text>
                             </View>
                         ) : (

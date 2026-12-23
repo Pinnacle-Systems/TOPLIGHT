@@ -25,7 +25,6 @@ import { useGet__per_categoryQuery } from '../../store/api/permissionApi';
 import { _FCM_SENDER } from '../../components/Utils/FCM';
 import socket from '../../utils/Socket';
 import { useAppTheme } from '../../theme';
-import SwipeableCard from '../../components/common/SwipeableCard';
 import {
     recordNewRelicErrorEvent,
     useRecordNewRelicQueryError,
@@ -127,11 +126,7 @@ function CompactPermissionCard({
     const duration = item?.thrs || item?.totalHours || item?.totalHrs;
 
     return (
-        <SwipeableCard
-            disabled={isBusy}
-            onSwipeRight={onApprove}
-            onSwipeLeft={onReject}
-        >
+        <>
             <View style={styles.card}>
                 {/* 1. Header: Avatar + Employee + ID + Status Pill */}
                 <View style={styles.cardHeader}>
@@ -229,7 +224,7 @@ function CompactPermissionCard({
                     )}
                 </View>
             </View>
-        </SwipeableCard>
+        </>
     );
 }
 
@@ -547,7 +542,7 @@ export default function PermissionApprovalScreen({ route, navigation }) {
                 <View style={styles.headerText}>
                     <Text style={styles.title}>Permission Approval</Text>
                     <Text style={styles.subtitle}>
-                        {requests.length} {requests.length === 1 ? 'request' : 'requests'} pending • Swipe right to approve
+                        {requests.length} {requests.length === 1 ? 'request' : 'requests'} pending
                     </Text>
                 </View>
                 <TouchableOpacity
@@ -622,7 +617,7 @@ export default function PermissionApprovalScreen({ route, navigation }) {
                 </View>
             </View>
 
-            {/* 3. List of Compact Cards with Swipe Action */}
+            {/* 3. List of Compact Cards */}
             <FlatList
                 data={filteredRequests}
                 renderItem={renderRequest}
@@ -853,7 +848,6 @@ const createStyles = theme => StyleSheet.create({
         lineHeight: theme.lineHeights.sm,
     },
 
-    // ── Swipeable Container Styles ──────────────────────────────────────────
     // ── Compact Card Styles ─────────────────────────────────────────────────
     card: {
         backgroundColor: theme.colors.surface,

@@ -30,9 +30,13 @@ import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
 } from '../../utils/NewRelicLogger';
+import { formatTimeIST } from '../../utils/timeFormat';
 
 const { width } = Dimensions.get('window');
-const formatTime = (t) => t || '--:--';
+const formatTime = (t) => {
+    const formattedTime = formatTimeIST(t);
+    return formattedTime === '--:--' ? formattedTime : `${formattedTime}`;
+};
 
 export default function AttendanceScreen() {
     const { theme } = useAppTheme();

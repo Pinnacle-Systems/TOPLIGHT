@@ -29,7 +29,6 @@ import { useGetPermissionRequestQuery } from '../../../store/api/notificationApi
 import { _FCM_SENDER } from '../../../components/Utils/FCM';
 import socket from '../../../utils/Socket';
 import { useAppTheme } from '../../../theme';
-import SwipeableCard from '../../../components/common/SwipeableCard';
 import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
@@ -221,11 +220,7 @@ function CompactRequestCard({
     };
 
     return (
-        <SwipeableCard
-            disabled={isBusy}
-            onSwipeRight={onApprove}
-            onSwipeLeft={onRejectClick}
-        >
+        <>
             <View style={styles.card}>
                 {/* 1. Header: Avatar + Employee + ID + Status Pill */}
                 <View style={styles.cardHeader}>
@@ -360,7 +355,7 @@ function CompactRequestCard({
                     )}
                 </View>
             </View>
-        </SwipeableCard>
+        </>
     );
 }
 
@@ -721,7 +716,7 @@ export default function OndutyApprovalScreen({ route, navigation }) {
                 <View style={styles.headerText}>
                     <Text style={styles.title}>On-duty Approval</Text>
                     <Text style={styles.subtitle}>
-                        {filteredRequests.length} {filteredRequests.length === 1 ? 'request' : 'requests'} pending • Swipe right to approve
+                        {filteredRequests.length} {filteredRequests.length === 1 ? 'request' : 'requests'} pending
                     </Text>
                 </View>
                 <TouchableOpacity
@@ -884,7 +879,7 @@ export default function OndutyApprovalScreen({ route, navigation }) {
                 </View>
             </View>
 
-            {/* 3. List of Compact Cards with Swipe Action */}
+            {/* 3. List of Compact Cards */}
             <FlatList
                 data={filteredRequests}
                 renderItem={renderRequest}

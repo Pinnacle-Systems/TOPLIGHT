@@ -312,7 +312,6 @@ export function useOndutySubmit({
                 const response = await fetch(ONDUTY_API, {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'multipart/form-data',
                         'compcode': UserSelect?.GCOMPCODE,
                         'Idcard': UserSelect?.UserId,
                     },

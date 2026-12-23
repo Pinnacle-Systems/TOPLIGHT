@@ -1251,12 +1251,28 @@ export async function requestReachedOut(req, res) {
   const Idcard = String(req?.headers?.idcard);
 
   try {
+    if (!String(docid || '').trim()) {
+      return res.status(400).json({ status: 0, message: 'OnDuty reference is required.' });
+    }
+
     const currentOnduty = normalizePrismaOnDuty(await prisma_Connector.on_duty.findFirst({
       where: { doc_id: docid, id_card: Idcard, comp_code: COMPCODE }
     }));
 
     if (!currentOnduty) {
       return res.json({ status: 0, message: "Onduty record not found" });
+    }
+
+    const outTime = String(currentOnduty.outTime || '').trim();
+    if (
+      currentOnduty.inOut !== 'OUT' ||
+      !outTime ||
+      ['null', 'undefined'].includes(outTime.toLowerCase())
+    ) {
+      return res.status(409).json({
+        status: 0,
+        message: 'Please complete OnDuty OUT before marking Reached.',
+      });
     }
 
     const endKmVal = reset?.Evechilekm ?? reset?.endVehicleKm ?? reset?.end_km ?? reset?.endKm;

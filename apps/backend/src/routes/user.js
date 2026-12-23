@@ -3,7 +3,6 @@ import {
   login,
   create,
   get,
-  remove,
   getOne,
   getUserDet,
   getDesignation,
@@ -42,7 +41,6 @@ router.get('/refresh-token', get_refresh_token);
 // ── User CRUD ──────────────────────────────────────────────────────────────
 router.post('/', create);
 router.get('/', get);
-router.delete('/', remove);
 router.get('/getUserDet', getUserDet);
 router.get('/details', getUserDet);
 router.get('/userDetails', getOne);

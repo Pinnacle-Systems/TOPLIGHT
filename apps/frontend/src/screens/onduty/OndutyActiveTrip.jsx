@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { Checkbox } from 'react-native-paper';
-import moment from 'moment';
+import { formatTimeIST } from '../../utils/timeFormat';
 import { useAppTheme } from '../../theme';
 
 import DateBanner from './DateBanner';
@@ -37,11 +37,8 @@ export default function OndutyActiveTrip({
         return () => anim.stop();
     }, [pulseAnim]);
 
-    const formattedTime = tripData?.in_time 
-        ? moment(tripData.in_time).isValid()
-            ? moment(tripData.in_time).format('DD MMM YYYY, hh:mm A')
-            : tripData.in_time
-        : '—';
+    const formattedStartTime = formatTimeIST(tripData?.in_time);
+    const formattedTime = formattedStartTime === '--:--' ? '—' : formattedStartTime;
 
     return (
         <View style={styles.container}>

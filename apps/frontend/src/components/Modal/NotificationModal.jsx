@@ -310,12 +310,10 @@ export default function NotificationModal({
             typeTextColor = theme.colors.success;
             const pIn = item?.punchIn || item?.inTime;
             const pOut = item?.punchOut || item?.outTime;
-            const duration = item?.humanWorked || item?.totalTimeFormatted;
             const formattedIn = formatTimeIST(pIn);
             const formattedOut = formatTimeIST(pOut);
-            const formattedDur = formatHumanDuration(duration);
             detailText = formattedIn && formattedIn !== '--:--'
-                ? `In: ${formattedIn}${formattedOut && formattedOut !== '--:--' ? ` • Out: ${formattedOut}` : ''}${formattedDur && formattedDur !== '0m' ? ` (${formattedDur})` : ''}`
+                ? `In: ${formattedIn}${formattedOut && formattedOut !== '--:--' ? ` • Out: ${formattedOut}` : ''}`
                 : (item?.reason || 'Attendance record review');
             detailIcon = 'clock-check-outline';
         }

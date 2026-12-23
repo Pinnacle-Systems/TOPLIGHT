@@ -22,7 +22,6 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useGetEmployeeIdsWithAttQuery } from '../../store/api/userApi';
 import { useGetAttendanceApprovalListQuery, useRequestAttendance_ApprovalMutation } from '../../store/api/attendanceApi';
 import { useAppTheme } from '../../theme';
-import SwipeableCard from '../../components/common/SwipeableCard';
 import socket from '../../utils/Socket';
 import {
     recordNewRelicErrorEvent,
@@ -130,11 +129,7 @@ function AttendanceCard({
     );
 
     return (
-        <SwipeableCard
-            disabled={isBusy}
-            onSwipeRight={onApprove}
-            onSwipeLeft={onReject}
-        >
+        <>
             <View style={styles.card}>
                 {/* 1. Header: Avatar + Employee Name + ID + Department + Date + Status Badge */}
                 <View style={styles.cardHeader}>
@@ -267,7 +262,7 @@ function AttendanceCard({
                     )}
                 </View>
             </View>
-        </SwipeableCard>
+        </>
     );
 }
 
@@ -682,7 +677,7 @@ export default function AttendanceApprovalScreen({ navigation }) {
                 <View style={styles.headerText}>
                     <Text style={styles.title}>Attendance Approval</Text>
                     <Text style={styles.subtitle}>
-                        {summaryCounts ? summaryCounts.all : '...'} {summaryCounts?.all === 1 ? 'record' : 'records'} pending · Swipe right to approve
+                        {summaryCounts ? summaryCounts.all : '...'} {summaryCounts?.all === 1 ? 'record' : 'records'} pending
                     </Text>
                 </View>
                 <TouchableOpacity
@@ -1221,7 +1216,6 @@ const createStyles = theme =>
             color: theme.colors.textMuted,
         },
 
-        // Swipeable
         // Card Styles
         card: {
             backgroundColor: theme.colors.surface,

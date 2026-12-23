@@ -1382,53 +1382,6 @@ function computeAttSummary(rows) {
 
 
 
-export async function remove(req, res) {
-    const rawId = req.body?.id || req.query?.id || req.params?.id;
-    const userId = Number(rawId);
-    if (!userId) {
-        return res.json({ statusCode: 1, status: 0, message: "User ID is required" });
-    }
-    try {
-        const userRecord = await prisma_Connector.user.findUnique({ where: { id: userId } });
-        if (!userRecord) {
-            return res.json({ statusCode: 1, status: 0, message: "User not found" });
-        }
-        try {
-            await prisma_Connector.notification.deleteMany({
-                where: { OR: [{ senderId: userId }, { receiverId: userId }] }
-            }).catch(() => {});
-
-            if (userRecord.idCard) {
-                await prisma_Connector.company_code.deleteMany({
-                    where: { id_card: userRecord.id_card }
-                }).catch(() => {});
-                await prisma_Connector.settings.deleteMany({
-                    where: { user_id: userRecord.id_card }
-                }).catch(() => {});
-            }
-
-            await prisma_Connector.user.delete({ where: { id: userId } });
-            return res.json({ statusCode: 0, status: 1, message: "User deleted successfully" });
-        } catch (deleteErr) {
-    logServiceError('UserService:remove', deleteErr, req);
-            console.warn('[user.service.js:remove] Hard delete failed, soft deleting:', deleteErr?.message);
-            await prisma_Connector.user.update({
-                where: { id: userId },
-                data: {
-                    active: false,
-                    user_name: `${userRecord.user_name}_deleted_${Date.now()}`
-                }
-            });
-            return res.json({ statusCode: 0, status: 1, message: "User deleted successfully" });
-        }
-    } catch (err) {
-    logServiceError('UserService:remove', err, req);
-        console.error("Error in user remove:", err);
-        return res.status(500).json({ statusCode: 1, status: 0, message: "Internal server error" });
-    }
-}
-
-
 
 
 
@@ -1578,7 +1531,6 @@ export const getDesignations = getDesignation;
 export const getRolesOnPageList = getRolesOnPage;
 export const getUserRolesOnPageList = getUserRolesOnPage;
 export const getCreatedRolesOnPageList = getCreatedRolesOnPage;
-export const deleteUser = remove;
 export const verifyOtpAndChangePassword = verify_Otp_and_change_pass;
 export const updateFcmToken = update_fcm;
 export const getHodToken = get_hod_token;
