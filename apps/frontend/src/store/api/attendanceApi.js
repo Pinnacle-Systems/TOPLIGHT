@@ -23,18 +23,6 @@ const AttendanceApi = createApi({
             providesTags: ['Att_Status'],
         }),
 
-        // GET /attendance/summary — monthly punch summary
-        getAttendanceSummary: builder.query({
-            query: () => ({ url: '/summary', method: 'GET' }),
-            providesTags: ['Att_Status'],
-        }),
-
-        // GET /attendance/history — historical records
-        getAttendanceHistory: builder.query({
-            query: (params) => ({ url: '/history', method: 'GET', params }),
-            providesTags: ['Att_History'],
-        }),
-
         // GET /attendance/approval-list — approval records from PSSATT
         getAttendanceApprovalList: builder.query({
             // The requester/company argument scopes RTK Query's cache; identity is sent in headers.
@@ -85,8 +73,6 @@ const AttendanceApi = createApi({
 
 export const {
     useGetAttendanceStatusQuery,
-    useGetAttendanceSummaryQuery,
-    useGetAttendanceHistoryQuery,
     useGetAttendanceApprovalListQuery,
     usePunchInMutation,
     usePunchOutMutation,

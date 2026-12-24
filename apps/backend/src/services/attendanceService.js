@@ -1,5 +1,7 @@
 import { getConnection } from "../constants/dbConnection.js";
 import formatDateToOracle from "../utils/oracleDateFormat.js";
+import { getCurrentIstDateString } from "../utils/istDateRange.js";
+import { formatIstDateTime, serializeIstDateValues } from "../utils/istDateTime.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { prisma_Connector } from "../config/prismaConfig.js";
 import { logServiceError } from "../utils/logger.js";
@@ -82,7 +84,8 @@ async function getLastPunchToday(connection, COMPCODE, Idcard , level , self ) {
    if(level === "admin" && self ) {
   Idcard =  digitValidator(Idcard , 11) ?  digitSlicer(Idcard) : 0
    }
-  
+  const currentIstDate = getCurrentIstDateString();
+
   const result = await connection.execute(
     `SELECT INOUT, ATTTIME, UNQID
      FROM (
@@ -90,11 +93,11 @@ async function getLastPunchToday(connection, COMPCODE, Idcard , level , self ) {
        FROM ${COMPCODE}ATT
        WHERE COMPCODE = :COMPCODE
          AND IDCARD   = :IDCARD
-         AND TRUNC(ATTDATE) = TRUNC(SYSDATE)
+         AND TRUNC(ATTDATE) = TO_DATE(:CURRENT_IST_DATE, 'YYYY-MM-DD')
        ORDER BY ATTDATE DESC, ATTTIME DESC
      )
      WHERE ROWNUM = 1`,
-    { COMPCODE, IDCARD: Idcard }
+    { COMPCODE, IDCARD: Idcard, CURRENT_IST_DATE: currentIstDate }
   );
  console.log("LOG",result.rows)
   if (!result.rows?.length) return null;
@@ -313,7 +316,7 @@ export async function punchIn(req, res) {
         unqid: UNQID,
         idcard: Idcard,
         inTime,
-        punchDate: formatDateToOracle(now),
+        punchDate: formatIstDateTime(now),
       },
     });
 
@@ -416,7 +419,7 @@ export async function punchOut(req, res) {
         idcard: Idcard,
         inTime: lastPunch.atttime,   // from the IN row
         outTime,
-        punchDate: formatDateToOracle(now),
+        punchDate: formatIstDateTime(now),
       },
     });
 
@@ -442,6 +445,7 @@ export async function punchOut(req, res) {
 export async function getAttendanceStatus(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
   var Idcard = String(req?.headers?.idcard);
+  const currentIstDate = getCurrentIstDateString();
   const level = req?.query.level 
   const self  = req?.query?.self
 
@@ -458,9 +462,9 @@ export async function getAttendanceStatus(req, res) {
        WHERE COMPCODE = :COMPCODE
          AND IDCARD   = :IDCARD
          AND IPADD IN('By HOD/Admin','Captured via Mobile')
-         AND TRUNC(ATTDATE) = TRUNC(SYSDATE)
+         AND TRUNC(ATTDATE) = TO_DATE(:CURRENT_IST_DATE, 'YYYY-MM-DD')
        ORDER BY ATTDATE ASC, ATTTIME ASC`,
-      { COMPCODE, IDCARD: Idcard }
+      { COMPCODE, IDCARD: Idcard, CURRENT_IST_DATE: currentIstDate }
     );
 
     if (!result.rows?.length) {
@@ -505,127 +509,8 @@ export async function getAttendanceStatus(req, res) {
 
 
 // ---------------------------------------------------------------------------
-// GET PUNCH SUMMARY  â€” GET /attendance/summary
-// Headers : compcode, idcard  (via SetHeader)
-// Returns : punches[], totalPunches, totalMinutesWorked, totalTimeFormatted
+// HELPERS
 // ---------------------------------------------------------------------------
-export async function getPunchSummary(req, res) {
-  const COMPCODE = String(req?.headers?.compcode).toUpperCase();
-  const Idcard = String(req?.headers?.idcard);
-
-  const connection = await getConnection();
-
-  try {
-    const result = await connection.execute(
-      `SELECT INOUT, ATTTIME, ATTDATE
-       FROM ${COMPCODE}ATT
-       WHERE COMPCODE = :COMPCODE
-         AND IDCARD   = :IDCARD
-          AND IPADD IN('By HOD/Admin','Captured via Mobile')
-         AND TRUNC(ATTDATE) = TRUNC(SYSDATE)
-       ORDER BY ATTDATE ASC, ATTTIME ASC`,
-      { COMPCODE, IDCARD: Idcard }
-    );
-
-    if (!result.rows?.length) {
-      return res.status(200).json({
-        status: 1,
-        data: {
-          punches: [],
-          totalPunches: 0,
-          totalMinutesWorked: 0,
-          totalTimeFormatted: "00:00",
-        },
-      });
-    }
-
-    const rows = result.rows; // [[INOUT, ATTTIME, ATTDATE], ...]
-
-    // â”€â”€ Build punch pairs (INâ†’OUT) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    const punches = [];
-    let totalSeconds = 0;
-    let pendingIn = null;   // holds the unmatched IN row
-
-    for (const [inout, atttime] of rows) {
-      const statusDigit = Number(inout);
-      if (statusDigit === 1) {
-        // New IN punch
-        pendingIn = atttime;
-      } else if (statusDigit === 0 && pendingIn) {
-        // OUT punch paired with previous IN
-        const inSecs = timeToSeconds(pendingIn);
-        const outSecs = timeToSeconds(atttime);
-        const durationSeconds = outSecs - inSecs;
-        const validDuration = durationSeconds > 0 ? durationSeconds : 0;
-
-        punches.push({
-          inTime: pendingIn,
-          outTime: atttime,
-          durationSeconds: validDuration,
-          durationFormatted: formatDuration(validDuration),
-        });
-
-        totalSeconds += validDuration;
-        pendingIn = null;
-      }
-    }
-
-    // If there's an unmatched IN (still inside), add it as active with duration
-    if (pendingIn) {
-      const inSecs = timeToSeconds(pendingIn);
-      const nowParts = new Date();
-      const nowSecs = (nowParts.getHours() * 3600) + (nowParts.getMinutes() * 60) + nowParts.getSeconds();
-      const activeSeconds = Math.max(0, nowSecs - inSecs);
-
-      totalSeconds += activeSeconds;
-
-      punches.push({
-        inTime: pendingIn,
-        outTime: null,        // still inside
-        durationSeconds: activeSeconds,
-        durationMinutes: Math.floor(activeSeconds / 60),
-        durationFormatted: activeSeconds > 0 ? `Active (${formatDuration(activeSeconds)})` : "Active",
-      });
-    }
-
-    // â”€â”€ Calculate total span (first punch to last punch/now) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    const firstRow = rows[0];
-    const lastRow = rows[rows.length - 1];
-
-    const spanStart = firstRow[1]; // atttime of first punch
-    let spanEnd = lastRow[1];  // atttime of last punch
-
-    // If last punch is IN (1), span ends at current time
-    if (Number(lastRow[0]) === 1) {
-      spanEnd = formatDateToOracle(new Date()).split(" ")[1];
-    }
-
-    const spanSecs = timeToSeconds(spanEnd) - timeToSeconds(spanStart);
-    const totalSpanSeconds = spanSecs > 0 ? spanSecs : 0;
-
-    return res.status(200).json({
-      status: 1,
-      data: {
-        punches,
-        totalPunches: punches.length,
-        totalMinutesWorked: Math.floor(totalSpanSeconds / 60),
-        totalTimeFormatted: formatDuration(totalSpanSeconds),
-        totalSpanSeconds,
-        totalSpanFormatted: formatDuration(totalSpanSeconds),
-      },
-    });
-
-  } catch (err) {
-    logServiceError("AttendanceService:getPunchSummary", err, req);
-    return res.status(500).json({ status: 0, message: err.message });
-  } finally {
-    await connection?.close();
-  }
-}
-
-// â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-// "09:30:05" â†’ 34205 (seconds since midnight)
 function timeToSeconds(timeStr) {
   if (!timeStr) return 0;
   const [h, m, s] = timeStr.split(":").map(Number);
@@ -785,9 +670,9 @@ export async function fetchAttendanceApprovalItems(connection, { COMPCODE, emplo
         attDateStr: attDateStr,
         dateStr: attDateStr,
         date: attDateStr,
-        docdate: attdate,
-        docDate: attdate,
-        createdAt: attdate,
+        docdate: attDateStr,
+        docDate: attDateStr,
+        createdAt: attDateStr,
         group: 'attendance',
         approvalStatus: approvalStatus || 'pending',
         approval_status: approvalStatus || 'pending',
@@ -946,7 +831,9 @@ export async function getAttendanceApprovalList(req, res) {
     connection = await getConnection();
     if (!connection) return res.status(500).json({ status: 0, message: "Database connection failed", data: [] });
 
-    const data = await fetchAttendanceApprovalItemsForRequester(connection, { COMPCODE, requesterId });
+    const data = serializeIstDateValues(
+      await fetchAttendanceApprovalItemsForRequester(connection, { COMPCODE, requesterId }),
+    );
     return res.status(200).json({ status: 1, data });
   } catch (err) {
     logServiceError("AttendanceService:getAttendanceApprovalList", err, req);
@@ -1031,6 +918,11 @@ export async function requestAttendance_Approval(req, res) {
       return res.status(500).json({ status: 0, message: "Database connection failed" });
     }
 
+    const approvalDate = formatDateToOracle(new Date());
+    if (!approvalDate) {
+      throw new Error("Unable to determine the IST approval timestamp.");
+    }
+
     let rowsAffected = 0;
 
     // 1. If unqids are provided, update matching UNQIDs directly
@@ -1042,6 +934,7 @@ export async function requestAttendance_Approval(req, res) {
       bindObj.approvedBy = effectiveApprovedBy;
       bindObj.rejectBy = effectiveRejectBy;
       bindObj.rejectRemark = effectiveRejectReason;
+      bindObj.approvalDate = approvalDate;
 
       const sqlByUnqid = `
         UPDATE PSSTLT.${COMPCODE}ATT
@@ -1050,7 +943,7 @@ export async function requestAttendance_Approval(req, res) {
           APPROVED_BY     = :approvedBy,
           REJECTED_BY     = :rejectBy,
           REJECTED_REASON = :rejectRemark,
-          APPROVAL_DATE   = SYSDATE
+          APPROVAL_DATE   = TO_DATE(:approvalDate, 'YYYY-MM-DD HH24:MI:SS')
         WHERE UNQID IN (${placeholders})
       `;
       const result = await connection.execute(sqlByUnqid, bindObj, { autoCommit: true });
@@ -1067,7 +960,7 @@ export async function requestAttendance_Approval(req, res) {
           APPROVED_BY     = :approvedBy,
           REJECTED_BY     = :rejectBy,
           REJECTED_REASON = :rejectRemark,
-          APPROVAL_DATE   = SYSDATE
+          APPROVAL_DATE   = TO_DATE(:approvalDate, 'YYYY-MM-DD HH24:MI:SS')
         WHERE IDCARD = :idcard
           AND TRUNC(ATTDATE) = TO_DATE(:attdate, 'YYYY-MM-DD')
       `;
@@ -1078,6 +971,7 @@ export async function requestAttendance_Approval(req, res) {
           approvedBy: effectiveApprovedBy,
           rejectBy: effectiveRejectBy,
           rejectRemark: effectiveRejectReason,
+          approvalDate,
           idcard: String(idcard),
           attdate: cleanDate,
         },

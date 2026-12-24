@@ -11,6 +11,7 @@ import {
     View,
 } from 'react-native';
 import moment from 'moment';
+import { formatDateTimeInIST } from './istDateUtils';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import * as XLSXStyleModule from 'xlsx-js-style';
 import * as XLSXFallback from 'xlsx';
@@ -71,6 +72,8 @@ const formatTimeIST = (val) => {
         if (h === 0) h = 12;
         return `${String(h).padStart(2, '0')}:${mins} ${ampm}`;
     }
+    const istDateTime = formatDateTimeInIST(str);
+    if (istDateTime) return moment.parseZone(istDateTime).format('hh:mm A');
     return str;
 };
 

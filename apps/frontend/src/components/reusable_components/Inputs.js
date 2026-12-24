@@ -12,6 +12,7 @@ import moment from 'moment';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import CustomText from '../Text/CustomText';
 import { useAppTheme } from '../../theme';
+import { formatDateOnly } from '../../utils/istDateUtils';
 
 const PickerTickIcon = ({ style }) => {
   const { theme } = useAppTheme();
@@ -180,6 +181,7 @@ export const DateInput = ({ date, setDate, minimumDate, maximumDate, ...props })
     setPickerKey(prev => prev + 1);
     setShow(true);
   };
+  const dateLabel = formatDateOnly(date);
 
   return (
     <View style={[
@@ -194,7 +196,9 @@ export const DateInput = ({ date, setDate, minimumDate, maximumDate, ...props })
         ]} 
         onPress={showPicker}
       >
-        <Text style={styles.dateText}>{moment(date).format('DD/MM/YYYY')}</Text>
+        <Text style={styles.dateText}>
+          {dateLabel ? moment(dateLabel, 'YYYY-MM-DD', true).format('DD/MM/YYYY') : '—'}
+        </Text>
       </TouchableOpacity>
       {show && (
         <DateTimePicker

@@ -3,7 +3,6 @@ import {
   punchIn,
   punchOut,
   getAttendanceStatus,
-  getPunchSummary,
   getAttendanceApprovalList,
   requestAttendance_Approval,
 } from '../services/attendanceService.js';
@@ -11,7 +10,6 @@ import {
 const router = Router();
 
 router.get("/status",   getAttendanceStatus);
-router.get("/summary",  getPunchSummary);      // ← new
 router.get("/approval-list", getAttendanceApprovalList);
 router.post("/punch-in",  punchIn);
 router.put("/punch-out",  punchOut);

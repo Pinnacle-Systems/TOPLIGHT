@@ -2,6 +2,7 @@ import dns from 'node:dns';
 import { getConnection } from '../config/oracleConfig.js';
 import { prisma_Connector } from '../config/prismaConfig.js';
 import { logServiceError } from '../utils/logger.js';
+import { mapOracleRows } from '../utils/oracleRows.js';
 
 /**
  * Common dynamic Oracle query endpoint (`POST /getCommon`).
@@ -22,13 +23,7 @@ export async function getCommonData(req, res) {
     const result = await connection.execute(sql);
 
     if (map === 'true' || map === true) {
-      const transformedResult = result?.rows?.map((row) => {
-        const keyValuePair = {};
-        result.metaData.forEach((col, index) => {
-          keyValuePair[col.name] = row[index];
-        });
-        return keyValuePair;
-      });
+      const transformedResult = mapOracleRows(result);
       return res.json({ statusCode: 0, data: transformedResult });
     } else {
       return res.json({ statusCode: 0, data: result?.rows || [] });

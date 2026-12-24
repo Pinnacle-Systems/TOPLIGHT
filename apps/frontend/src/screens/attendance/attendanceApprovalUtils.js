@@ -1,4 +1,9 @@
 import moment from 'moment';
+import {
+    formatDateInIST,
+    formatDateOnly,
+    getCurrentIstDateString,
+} from '../../utils/istDateUtils';
 
 export const getPunchDirection = (punch) => {
     const rawInout = punch?.inout;
@@ -51,10 +56,13 @@ export const getAttendanceItemDate = (item) => (
 
 export const formatAttendanceDisplayDate = (date) => {
     if (!date) return 'Today';
-    const parsedDate = moment(date);
-    if (!parsedDate.isValid()) return String(date);
-    if (parsedDate.isSame(moment(), 'day')) return `Today, ${parsedDate.format('DD MMM')}`;
-    if (parsedDate.isSame(moment().subtract(1, 'day'), 'day')) return `Yesterday, ${parsedDate.format('DD MMM')}`;
+    const dateString = formatDateInIST(date);
+    const parsedDate = dateString ? moment(dateString, 'YYYY-MM-DD', true) : null;
+    if (!parsedDate?.isValid()) return String(date);
+    if (dateString === getCurrentIstDateString()) return `Today, ${parsedDate.format('DD MMM')}`;
+    if (dateString === moment(getCurrentIstDateString(), 'YYYY-MM-DD').subtract(1, 'day').format('YYYY-MM-DD')) {
+        return `Yesterday, ${parsedDate.format('DD MMM')}`;
+    }
     return parsedDate.format('DD MMM YYYY');
 };
 
@@ -63,7 +71,7 @@ export const filterAttendanceApprovalItems = (
     { searchQuery = '', selectedDate = null, selectedEmployeeId = null } = {},
 ) => {
     const search = String(searchQuery).trim().toLowerCase();
-    const selectedDateString = selectedDate ? moment(selectedDate).format('YYYY-MM-DD') : null;
+    const selectedDateString = selectedDate ? formatDateOnly(selectedDate) : null;
 
     return items.filter(item => {
         const employeeId = String(
@@ -78,8 +86,7 @@ export const filterAttendanceApprovalItems = (
         }
 
         const rawDate = getAttendanceItemDate(item);
-        const parsedDate = rawDate ? moment(rawDate) : null;
-        const itemDateString = parsedDate?.isValid() ? parsedDate.format('YYYY-MM-DD') : '';
+        const itemDateString = rawDate ? formatDateInIST(rawDate) : '';
         if (selectedDateString && itemDateString !== selectedDateString) return false;
         if (!search) return true;
 
@@ -101,27 +108,31 @@ export const filterAttendanceApprovalItems = (
     });
 };
 
-export const filterAttendanceApprovalByTab = (items, selectedTab = 'all', now = new Date()) => (
-    items.filter(item => {
+export const filterAttendanceApprovalByTab = (items, selectedTab = 'all', now = new Date()) => {
+    const today = formatDateInIST(now);
+    return items.filter(item => {
         const status = normalizeLatestPunchDirection(item?.lastInout);
         const department = String(item?.deptname || item?.deptName || item?.DEPTNAME || '').trim();
         const rawDate = getAttendanceItemDate(item);
-        const isToday = Boolean(rawDate) && moment(rawDate).isSame(now, 'day');
+        const isToday = Boolean(rawDate) && formatDateInIST(rawDate) === today;
 
         if (selectedTab === 'in') return status === 1;
         if (selectedTab === 'out') return status === 0;
         if (selectedTab === 'today') return isToday;
         if (selectedTab !== 'all' && department !== selectedTab) return false;
         return true;
-    })
-);
+    });
+};
 
-export const getAttendanceApprovalCounts = (items, now = new Date()) => ({
-    all: items.length,
-    today: items.filter(item => {
-        const rawDate = getAttendanceItemDate(item);
-        return Boolean(rawDate) && moment(rawDate).isSame(now, 'day');
-    }).length,
-    punchedIn: items.filter(item => normalizeLatestPunchDirection(item?.lastInout) === 1).length,
-    punchedOut: items.filter(item => normalizeLatestPunchDirection(item?.lastInout) === 0).length,
-});
+export const getAttendanceApprovalCounts = (items, now = new Date()) => {
+    const today = formatDateInIST(now);
+    return {
+        all: items.length,
+        today: items.filter(item => {
+            const rawDate = getAttendanceItemDate(item);
+            return Boolean(rawDate) && formatDateInIST(rawDate) === today;
+        }).length,
+        punchedIn: items.filter(item => normalizeLatestPunchDirection(item?.lastInout) === 1).length,
+        punchedOut: items.filter(item => normalizeLatestPunchDirection(item?.lastInout) === 0).length,
+    };
+};

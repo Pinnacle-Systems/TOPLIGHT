@@ -1,5 +1,6 @@
 import { getConnection as getOracleConnection } from '../constants/dbConnection.js';
 import { logServiceError } from '../utils/logger.js';
+import { formatIstDateTime, parseIstDateTime } from '../utils/istDateTime.js';
 import { prisma_Connector } from '../config/prismaConfig.js';
 
 const RETRY_MS = 5 * 60 * 1000;
@@ -101,7 +102,7 @@ export async function enqueueOndutyOracleWrite(tx, { kind, sql, binds, updatedAt
   const payload = {
     sql,
     binds,
-    updatedAt: updatedAt ? new Date(updatedAt).toISOString() : null,
+    updatedAt: updatedAt ? formatIstDateTime(updatedAt) : null,
   };
   const entry = await tx.onduty_oracle_sync_outbox.create({
     data: {
@@ -213,7 +214,7 @@ export function createOndutyOracleSync({
           where: {
             doc_id: entry.doc_id,
             comp_code: entry.comp_code,
-            updated_at: new Date(payload.updatedAt),
+            updated_at: parseIstDateTime(payload.updatedAt),
           },
           data: { update: 1 },
         });

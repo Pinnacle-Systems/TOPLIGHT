@@ -20,6 +20,11 @@ describe('locationTrackingUtils', () => {
         expect(getLocationCaptureTimestamp({ createdAt: 1700000000123 })).toBeNull();
     });
 
+    test('parses timezone-less timestamp strings as IST', () => {
+        expect(getLocationCaptureTimestamp({ timestamp: '2026-12-24T23:59:00' }))
+            .toBe(Date.parse('2026-12-24T18:29:00.000Z'));
+    });
+
     test('shows live only while capture is within the freshness threshold', () => {
         const now = 1700000000000;
         expect(getLocationStatus({ latitude: 12.9716, longitude: 77.5946, timestamp: now - 1000 }, now))

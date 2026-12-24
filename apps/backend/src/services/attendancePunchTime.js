@@ -1,4 +1,4 @@
-import formatDateToOracle from "../utils/oracleDateFormat.js";
+import { formatIstDateTime } from "../utils/istDateTime.js";
 
 const pad2 = (value) => String(value).padStart(2, "0");
 
@@ -77,9 +77,10 @@ export function parseManualPunchTime(timeInput) {
     }
   }
 
-  const formatted = formatDateToOracle(timeInput);
-  if (formatted && formatted.includes(" ")) {
-    return { ok: true, time: formatted.split(" ")[1] };
+  try {
+    return { ok: true, time: formatIstDateTime(timeInput).slice(11, 19) };
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
   }
 
   return { ok: false, error: "Please select a valid punch time." };
@@ -97,8 +98,7 @@ export function resolvePunchTime({
   actionType = "IN",
   now = new Date(),
 } = {}) {
-  const istFormatted = formatDateToOracle(now) || "";
-  const currentIstTime = istFormatted.split(" ")[1];
+  const currentIstTime = formatIstDateTime(now).slice(11, 19);
 
   const hasRawTime = rawTime != null && String(rawTime).trim() !== "";
   if (!allowManual || !hasRawTime) {

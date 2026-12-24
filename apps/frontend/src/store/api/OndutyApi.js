@@ -34,7 +34,7 @@ const OndutyRTk = createApi({
             return headers;
         },
     }),
-    tagTypes:  ['Onduty_DocID','Onduty_Session','get_reached','get_live_user','get_tracking_users','get_history_location','get_live_location','OndutyApproval','get__vechilekm','get_all_Onduty_reason', 'OndutyHodData',"addonduty_Master",'get__Vechile'], 
+    tagTypes:  ['Onduty_DocID','Onduty_Session','get_reached','get_tracking_users','get_history_location','get_live_location','OndutyApproval','get__vechilekm','get_all_Onduty_reason', 'OndutyHodData',"addonduty_Master",'get__Vechile'], 
     endpoints: (builder) => ({
         ondutyRequest:builder.mutation({
                     query: (formdata) => ({
@@ -43,7 +43,7 @@ const OndutyRTk = createApi({
                         body: formdata
                         
                 }),
-                    invalidatesTags: ["Onduty_DocID","Onduty_Session","get_live_user"],
+                    invalidatesTags: ["Onduty_DocID","Onduty_Session"],
                 }),
            getDocID: builder.query({
                             query: () => {
@@ -133,20 +133,7 @@ const OndutyRTk = createApi({
                                                     }),
                                                    invalidatesTags:  ['Onduty_Session', 'OndutyApproval', 'OndutyHodData']
 
-                                        }),stTrack:builder.mutation({
-                                                    query: (payload) => ({
-                                                        url: onduty+"/stTrack",
-                                                        method: "POST",
-                                                        body: payload,
-                                                        params:payload?.params,
-                                                        headers: {
-                                                            "Content-type": "application/json; charset=UTF-8",
-                                                        },
-                                                        
-                                                    }),
-                                                   invalidatesTags:  []
-
-                                       }),
+                                        }),
              get_all_Onduty_reason: builder.query({
                               query: (params) => {
                                             return {
@@ -169,24 +156,9 @@ const OndutyRTk = createApi({
                                      }
                                   },
                                providesTags: ['get__vechilekm'],
-        }),
+        })
         
-    Add__vechilekm: builder.mutation({
-                               query: (payload) => ({
-                                   url: onduty+"/Add__vechilekm",
-                                  method: "POST",
-                                 body: payload,
-                                  params:payload?.params,
-                                           headers: {
-                                               "Content-type": "application/json; charset=UTF-8",
-                                               },
-                                                        
-                                        }),
-                                    invalidatesTags:  ['get__vechilekm']
-
-                                       })
-        
-        ,get__Onduty_edit:builder.query({
+    ,get__Onduty_edit:builder.query({
                               query: (params) => {
                                             return {
                                       url:onduty+"/get__Onduty_edit",
@@ -247,19 +219,6 @@ const OndutyRTk = createApi({
                                    },
                                 providesTags: ['get__Vechile'],
                              }),
-                             get_live_user:builder.query({
-                              query: (params) => ({
-                                           
-                                          url:onduty+"/get_live_user",
-                                        method: 'GET',
-                                           headers: {
-                                         'Content-type': 'application/json; charset=UTF-8',
-                                            },params
-                                     
-                                  }),
-                                  pollingInterval: 5000,
-                                providesTags: ['get_live_user'],
-        }),
         get_tracking_users:builder.query({
                               query: (params) => ({
                                           url:onduty+"/get_tracking_users",
@@ -293,7 +252,7 @@ const OndutyRTk = createApi({
 
 export const {
 useOndutyRequestMutation,useGetDocIDQuery,useGetInQuery,useRequestOndutyOutMutation,useRequestOnduty_ApprovalMutation,useGetHod_showable_dataQuery,useAddOnduty_masterMutation,useGet_all_Onduty_reasonQuery,useOnduty_uploaded_imageQuery,useGet__VechileQuery,useGet__Onduty_editQuery,
-useGet_history_locationQuery,useGet_live_locationQuery,useGet_live_userQuery,useGet_tracking_usersQuery,useGet__vechilekmQuery,useAdd__vechilekmMutation,useStTrackMutation,useGet_reachedQuery,useRequestReachedOutMutation
+useGet_history_locationQuery,useGet_live_locationQuery,useGet_tracking_usersQuery,useGet__vechilekmQuery,useGet_reachedQuery,useRequestReachedOutMutation
 } = OndutyRTk;
 
 export default OndutyRTk

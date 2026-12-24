@@ -7,6 +7,12 @@ import {
     toSnakeCaseFields,
 } from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
+import { mapOracleRows } from "../utils/oracleRows.js";
+import {
+  getCurrentIstDateString,
+  getIstDateRange,
+} from "../utils/istDateRange.js";
+import { formatIstDateTime } from "../utils/istDateTime.js";
 import bcrypt from "bcryptjs"
 import { getConnection } from "../constants/dbConnection.js";
 import OracleDB from "oracledb";
@@ -411,14 +417,7 @@ export async function getUserDetails(req, res) {
             WHERE   A.IDCARDNO IN (${String(Idcard)})  and CM.COMPCODE=:COMPCODE` 
             const result =await connection.execute(sql,{COMPCODE})  
 
-            const transformedResult = result?.rows?.map(row => {
-                const keyValuePair = {};
-                // Assuming the first row contains the column names
-                result.metaData.forEach((col, index) => {
-                  keyValuePair[col.name] = row[index];
-                });
-                return keyValuePair;
-               });
+            const transformedResult = mapOracleRows(result);
 
 
 
@@ -480,33 +479,6 @@ order by userName`
         await connection.close()
     }
 }
-
-export async function getUserDet(req, res) {
-    const connection = await getConnection(res)
-    try {
-        const sql = `SELECT B.IDCARD||'@'||C.COMPCODE MOBUSER,C.COMPCODE,D.BANDNAME,E.MNNAME1 DEPTNAME,F.DESIGNATION FROM HREMPLOYMAST A
-JOIN HREMPLOYDETAILS B ON A.HREMPLOYMASTID=B.HREMPLOYMASTID
-JOIN GTCOMPMAST C ON C.GTCOMPMASTID=A.COMPCODE
-JOIN HRBANDMAST D ON D.HRBANDMASTID=B.BAND
-JOIN GTDEPTDESGMAST E ON E.GTDEPTDESGMASTID=B.DEPTNAME
-JOIN GTDESIGNATIONMAST F ON F.GTDESIGNATIONMASTID=B.DESIGNATION
-WHERE D.BANDNAME='STAFF' AND B.IDACTIVE='YES'`
-        const result = await connection.execute(sql)
-
-        const resp = result.rows.map(user => ({ id: user[0], value: user[0], role: user[4] }))
-
-        return res.json({ statusCode: 0, data: resp })
-    }
-    catch (err) {
-    logServiceError('UserService:getUserDet', err, req);
-        console.log(err)
-        res.status(500).json({ error: 'Internal Server Error' });
-    }
-    finally {
-        await connection.close()
-    }
-}
-
 
 const pipeURIImage=async (res)=>{
 
@@ -643,28 +615,6 @@ export async function UploadImage(req, res) {
   
 
 
-export async function getDesignation(req, res) {
-    const connection = await getConnection(res)
-    try {
-        const sql = `select distinct(role) from mobuserlog `
-        const result = await connection.execute(sql)
-
-        const resp = result.rows.map(user => ({ value: user[0], id: user[0] }))
-
-        return res.json({ statusCode: 0, data: resp })
-    }
-    catch (err) {
-    logServiceError('UserService:getDesignation', err, req);
-        console.log(err)
-        res.status(500).json({ error: 'Internal Server Error' });
-    }
-    finally {
-        await connection.close()
-    }
-}
-
-
-
 export async function getCreatedRolesOnPage(req, res) {
       const COMPCODE = String(req?.headers?.compcode || '').toUpperCase();
     try { 
@@ -689,41 +639,6 @@ export async function getCreatedRolesOnPage(req, res) {
         });
     }
 }
-
-
-export async function getRolesOnPage(req, res) {
-    //   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
-      const {RoleId}=req?.query
-  
-    try { 
-        const result = await prisma_Connector.role_on_page.findMany({
-            where: RoleId ? {role_name:RoleId}: {  },
-        });
-        const filterResult = result?.map((data) => {
-         return {
-            dbid:data?.id,
-            id: data?.role_id,
-            create: data?.create,
-            read: data?.read,
-            delete: data?.delete,
-            edit: data?.edit,
-            isdefault: data?.is_default ?? false,
-            link: data?.link
-        }});
-
-   
-        res.json({ status: 1, data: filterResult });
-    } catch (error) {
-    logServiceError('UserService:getRolesOnPage', error, req);
-        console.error('Error fetching roles:', error);
-        res.json({ 
-            status:  500,
-            data: [],
-            message: 'An error occurred while fetching roles'
-        });
-    }
-}
-
 
 
 export async function getUserRolesOnPage(req, res) {
@@ -963,14 +878,7 @@ WHERE A.PTRANSACTION = 'COMPANY' ORDER BY 1`
 
         const result = await connection.execute(sql)
         
-        const transformedResult = result?.rows?.map(row => {
-            const keyValuePair = {};
-            // Assuming the first row contains the column names
-            result.metaData.forEach((col, index) => {
-              keyValuePair[col.name] = row[index];
-            });
-            return keyValuePair;
-           });
+        const transformedResult = mapOracleRows(result);
           
           return res.json({ statusCode: 0, data: transformedResult })
     }
@@ -1009,14 +917,7 @@ ORDER BY 3,TO_NUMBER(B.IDCARD)`
    
         const result = await connection.execute(sql)
         
-        const transformedResult = result?.rows?.map(row => {
-            const keyValuePair = {};
-            // Assuming the first row contains the column names
-            result.metaData.forEach((col, index) => {
-              keyValuePair[col.name] = row[index];
-            });
-            return keyValuePair;
-           });
+        const transformedResult = mapOracleRows(result);
           
           return res.json({ statusCode: 0, data: transformedResult })
     }
@@ -1037,6 +938,17 @@ export async function getEmployeeIdsWithAtt(req, res) {
   let connection = null;
 
   try {
+    const requestedDate = req?.query?.date ? String(req.query.date).substring(0, 10) : null;
+    let reqDate = getCurrentIstDateString();
+    if (requestedDate) {
+      try {
+        getIstDateRange(requestedDate);
+      } catch {
+        return res.status(400).json({ status: 0, message: 'Date must be a valid YYYY-MM-DD date.' });
+      }
+      reqDate = requestedDate;
+    }
+
     const supervisorId = String(req?.headers?.idcard || req?.headers?.Idcard || '').trim();
     const COMPCODE = String(req?.headers?.compcode || '').toUpperCase();
 
@@ -1152,22 +1064,11 @@ export async function getEmployeeIdsWithAtt(req, res) {
 
         const empResult = await connection.execute(empSql, bindValues);
 
-        if (empResult?.rows && empResult?.metaData) {
-          employees = empResult.rows.map((row) => {
-            const obj = {};
-            empResult.metaData.forEach((col, i) => { obj[col.name] = row[i]; });
-            return obj;
-          });
-        }
+        employees = mapOracleRows(empResult);
 
         // 3. Attendance from PSSATT for all these IDCARDs at once
-        const reqDate = req?.query?.date ? String(req.query.date).substring(0, 10) : null;
-        let dateCondition = 'AND TRUNC(ATTDATE) = TRUNC(SYSDATE)';
-        const attBindValues = { ...bindValues };
-        if (reqDate && /^\d{4}-\d{2}-\d{2}$/.test(reqDate)) {
-          dateCondition = 'AND TRUNC(ATTDATE) = TO_DATE(:reqDate, \'YYYY-MM-DD\')';
-          attBindValues.reqDate = reqDate;
-        }
+        const dateCondition = 'AND TRUNC(ATTDATE) = TO_DATE(:reqDate, \'YYYY-MM-DD\')';
+        const attBindValues = { ...bindValues, reqDate };
 
         const attSql = `
           SELECT
@@ -1286,11 +1187,7 @@ function formatDuration(totalSeconds) {
 }
 
 function getCurrentTimeStr() {
-  const now = new Date();
-  const h = String(now.getHours()).padStart(2, '0');
-  const m = String(now.getMinutes()).padStart(2, '0');
-  const s = String(now.getSeconds()).padStart(2, '0');
-  return `${h}:${m}:${s}`;
+  return formatIstDateTime(new Date()).slice(11, 19);
 }
 
 function computeAttSummary(rows) {
@@ -1385,43 +1282,6 @@ function computeAttSummary(rows) {
 
 
 
-export async function verify_Otp_and_change_pass(req,res){
-    var otp=req?.body?.otp
-    var username=req?.body?.username
-    var NewPass=req?.body?.NewPass
-    
-        try {
-          var data=await prisma_Connector.user?.findFirst({where:{otp:otp}})
-         if(data?.otp){
-            const saltRounds = 10;
-            const hashedPassword = await bcrypt.hash(NewPass, saltRounds); 
-            const changePassword=await prisma_Connector?.user?.update({
-                where:{user_name: username},data:{password:hashedPassword}
-            })
-            if(changePassword?.password){
-                return res?.json({status:1})
-            }else{
-                return res?.json({status:0})
-            }
-          }else{
-
-            return res?.json({status:0})
-          }
-        }catch(err){
-    logServiceError('UserService:verify_Otp_and_change_pass', err, req);
-            console.log(err);
-            
-
-        }
-      
-      
-  
-}
-
-
-
-
-
 export async function Change_Settings(req, res) {
 const compCode=String(req.headers?.compcode).toUpperCase()
 const Idcard=req.body?.Idcard
@@ -1471,14 +1331,7 @@ const connection = await getConnection(res)
             WHERE   A.IDCARDNO IN (${String(Idcard)})  and CM.COMPCODE=:COMPCODE` 
             const result_or =await connection.execute(sql,{COMPCODE})  
 
-            const transformedResult = result_or ?.rows?.map(row => {
-                const keyValuePair = {};
-                // Assuming the first row contains the column names
-                result_or.metaData.forEach((col, index) => {
-                  keyValuePair[col.name] = row[index];
-                });
-                return keyValuePair;
-               });
+            const transformedResult = mapOracleRows(result_or);
        
            const result = Idcard
             ? normalizePrismaUser(await prisma_Connector.user.findUnique({ where: { id_card: Idcard } }))
@@ -1522,16 +1375,12 @@ const Idcard=req.query?.Idcard
 
 // ── Standard Function Aliases ────────────────────────────────────────────────
 export const getUsers = get;
-export const getUserInfo = getUserDet;
 export const getUserBasicDetails = getUserDetails;
 export const getCompanyCodes = getCompanyCode;
 export const getEmployeeIdsList = getEmployeeIds;
 export const getEmployeeIdsWithAttendance = getEmployeeIdsWithAtt;
-export const getDesignations = getDesignation;
-export const getRolesOnPageList = getRolesOnPage;
 export const getUserRolesOnPageList = getUserRolesOnPage;
 export const getCreatedRolesOnPageList = getCreatedRolesOnPage;
-export const verifyOtpAndChangePassword = verify_Otp_and_change_pass;
 export const updateFcmToken = update_fcm;
 export const getHodToken = get_hod_token;
 export const getFcmToken = get_fcm_token;

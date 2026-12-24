@@ -56,6 +56,7 @@ jest.mock('../../../theme', () => {
 });
 
 const ManualPunchTimeModal = require('../ManualPunchTimeModal').default;
+const { formatDateTimeInIST } = require('../../../utils/istDateUtils');
 
 describe('ManualPunchTimeModal', () => {
     beforeEach(() => {
@@ -90,7 +91,7 @@ describe('ManualPunchTimeModal', () => {
         });
 
         expect(lastPickerProps).not.toBeNull();
-        const picked = new Date(2026, 11, 9, 9, 15, 30);
+        const picked = new Date('2026-12-09T09:15:30+05:30');
 
         TestRenderer.act(() => {
             lastPickerProps.onChange({ type: 'set' }, picked);
@@ -118,9 +119,7 @@ describe('ManualPunchTimeModal', () => {
 
         expect(onConfirm).toHaveBeenCalledTimes(1);
         const confirmedDate = onConfirm.mock.calls[0][0];
-        expect(confirmedDate.getHours()).toBe(9);
-        expect(confirmedDate.getMinutes()).toBe(15);
-        expect(confirmedDate.getSeconds()).toBe(0);
+        expect(formatDateTimeInIST(confirmedDate)).toBe('2026-12-09T09:15:00.000+05:30');
     });
 
     test('disables confirm and shows inline error if punch out time is earlier than last punch in', () => {
@@ -155,7 +154,7 @@ describe('ManualPunchTimeModal', () => {
         });
 
         TestRenderer.act(() => {
-            lastPickerProps.onChange({ type: 'set' }, new Date(2026, 11, 9, 9, 45, 0));
+            lastPickerProps.onChange({ type: 'set' }, new Date('2026-12-09T09:45:00+05:30'));
         });
 
         const texts = renderer.root

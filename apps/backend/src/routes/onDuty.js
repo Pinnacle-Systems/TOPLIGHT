@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import {
-  Add__vechilekm,
   addOnduty_master,
   get__Onduty,
   get__Onduty_edit,
@@ -9,7 +8,6 @@ import {
   get_all_Onduty_reason,
   get_history_location,
   get_live_location,
-  get_live_user,
   get_tracking_users,
   get_reached,
   get_Uploaded_IMAG,
@@ -20,7 +18,6 @@ import {
   requestOndutyOut,
   requestReachedOut,
   send_location,
-  stTrack,
 } from '../services/onDutyService.js';
 import { upload } from '../utils/multer.js';
 
@@ -54,14 +51,11 @@ router.get('/image', get_Uploaded_IMAG);
 router.get('/get__Vechile', get__Vechile);
 router.get('/vehicles', get__Vechile);
 router.get('/get__vechilekm', get__vechilekm);
-router.post('/add__vechilekm', Add__vechilekm);
 
 // ── Live Location Tracking ───────────────────────────────────────────────────
 router.post('/send_location', send_location);
-router.post('/stTrack', stTrack);
 router.get('/get_history_location', get_history_location);
 router.get('/get_live_location', get_live_location);
-router.get('/get_live_user', get_live_user);
 router.get('/get_tracking_users', get_tracking_users);
 
 router.get('/redir', (req, res) => {

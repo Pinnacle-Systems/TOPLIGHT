@@ -1,11 +1,8 @@
 /**
  * Formats a Date to "YYYY-MM-DD HH:mm:ss" in IST (UTC+5:30).
  *
- * WHY EXPLICIT OFFSET:
- *   The production server runs in UTC timezone, so date.getHours() returns
- *   UTC — identical to getUTCHours(). Using getHours() alone is NOT safe.
- *   We manually shift by +330 minutes and format via UTC getters so the
- *   result is always correct IST time on any server timezone.
+ * Uses a fixed +05:30 shift and UTC getters as arithmetic primitives, so
+ * formatting does not depend on the host machine's timezone.
  */
 function formatDateToOracle(dateInput) {
   const pad = (n) => String(n).padStart(2, '0');

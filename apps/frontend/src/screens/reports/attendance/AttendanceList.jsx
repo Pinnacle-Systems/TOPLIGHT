@@ -19,6 +19,11 @@ import { useGetEmployeeIdsWithAttQuery } from '../../../store/api/userApi';
 import { useAppTheme } from '../../../theme';
 import { exportReportToPdf, exportReportToExcel, ExportReportModal } from '../../../utils/ReportExportUtils';
 import {
+    formatDateOnly,
+    getCurrentIstDatePickerValue,
+    getCurrentIstDateString,
+} from '../../../utils/istDateUtils';
+import {
     recordNewRelicErrorEvent,
     useRecordNewRelicQueryError,
 } from '../../../utils/NewRelicLogger';
@@ -75,7 +80,7 @@ const ATTENDANCE_COLUMNS = [
         if (inout === '0') return 'PUNCHED OUT';
         return 'NO PUNCH';
     }},
-    { key: 'date', label: 'Date', getValue: (item, extra) => extra?.reportDate || moment().format('DD MMM YYYY') },
+    { key: 'date', label: 'Date', getValue: (item, extra) => extra?.reportDate || moment(getCurrentIstDateString(), 'YYYY-MM-DD', true).format('DD MMM YYYY') },
 ];
 
 export default function AttendanceList({ navigation }) {
@@ -95,7 +100,7 @@ export default function AttendanceList({ navigation }) {
         (normalizedUserId && normalizedUserId === String(user?.hr || '').trim().toUpperCase());
 
     const [activeTab, setActiveTab] = useState('TEAM'); // 'TEAM' or 'MY'
-    const [selectedDate, setSelectedDate] = useState(new Date());
+    const [selectedDate, setSelectedDate] = useState(getCurrentIstDatePickerValue);
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [selectedEmployeeKey, setSelectedEmployeeKey] = useState(null);
     const [isDropdownFocus, setIsDropdownFocus] = useState(false);
@@ -108,7 +113,7 @@ export default function AttendanceList({ navigation }) {
     const [isExporting, setIsExporting] = useState(false);
     const [exportingType, setExportingType] = useState(null);
 
-    const formattedDateParam = useMemo(() => moment(selectedDate).format('YYYY-MM-DD'), [selectedDate]);
+    const formattedDateParam = useMemo(() => formatDateOnly(selectedDate), [selectedDate]);
 
     const {
         data: attendanceRes,
@@ -240,7 +245,7 @@ export default function AttendanceList({ navigation }) {
             setIsExporting(true);
             setExportingType('pdf');
             const isSingle = Boolean(singleItemToExport);
-            const dateStr = moment(selectedDate).format('DD MMM YYYY');
+            const dateStr = moment(formattedDateParam, 'YYYY-MM-DD', true).format('DD MMM YYYY');
             const title = isSingle
                 ? `Attendance Entry (${singleItemToExport?.empname || 'Employee'})`
                 : 'Attendance Register Report';
@@ -252,7 +257,7 @@ export default function AttendanceList({ navigation }) {
                 columns: ATTENDANCE_COLUMNS,
                 data: currentExportData,
                 extra: { reportDate: dateStr },
-                fileName: `Attendance_Report_${moment(selectedDate).format('YYYYMMDD')}`,
+                fileName: `Attendance_Report_${formattedDateParam.replace(/-/g, '')}`,
             });
             setExportModalVisible(false);
             setSingleItemToExport(null);
@@ -270,7 +275,7 @@ export default function AttendanceList({ navigation }) {
             setIsExporting(true);
             setExportingType('excel');
             const isSingle = Boolean(singleItemToExport);
-            const dateStr = moment(selectedDate).format('DD MMM YYYY');
+            const dateStr = moment(formattedDateParam, 'YYYY-MM-DD', true).format('DD MMM YYYY');
             const title = isSingle
                 ? `Attendance Entry (${singleItemToExport?.empname || 'Employee'})`
                 : 'Attendance Register Report';
@@ -282,7 +287,7 @@ export default function AttendanceList({ navigation }) {
                 columns: ATTENDANCE_COLUMNS,
                 data: currentExportData,
                 extra: { reportDate: dateStr },
-                fileName: `Attendance_Report_${moment(selectedDate).format('YYYYMMDD')}`,
+                fileName: `Attendance_Report_${formattedDateParam.replace(/-/g, '')}`,
                 sheetName: 'Attendance Register',
             });
             setExportModalVisible(false);
@@ -397,20 +402,20 @@ export default function AttendanceList({ navigation }) {
                     onPress={() => setShowDatePicker(true)}
                     activeOpacity={0.7}
                     accessibilityRole="button"
-                    accessibilityLabel={`Selected date ${moment(selectedDate).format('DD MMM YYYY')}`}
+                    accessibilityLabel={`Selected date ${moment(formattedDateParam, 'YYYY-MM-DD', true).format('DD MMM YYYY')}`}
                 >
                     <MaterialCommunityIcons name="calendar-month-outline" size={20} color={theme.colors.brand} />
                     <Text style={styles.dateSelectorText}>
-                        {moment(selectedDate).format('DD MMM YYYY')}
+                        {moment(formattedDateParam, 'YYYY-MM-DD', true).format('DD MMM YYYY')}
                     </Text>
                     <MaterialCommunityIcons name="chevron-down" size={18} color={theme.colors.textMuted} />
                 </TouchableOpacity>
 
                 {/* Today shortcut */}
-                {moment(selectedDate).format('YYYY-MM-DD') !== moment().format('YYYY-MM-DD') && (
+                {formatDateOnly(selectedDate) !== getCurrentIstDateString() && (
                     <TouchableOpacity
                         style={styles.todayBtn}
-                        onPress={() => setSelectedDate(new Date())}
+                        onPress={() => setSelectedDate(getCurrentIstDatePickerValue())}
                         accessibilityRole="button"
                     >
                         <Text style={styles.todayBtnText}>Today</Text>
@@ -423,7 +428,8 @@ export default function AttendanceList({ navigation }) {
                     value={selectedDate}
                     mode="date"
                     display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                    maximumDate={new Date()}
+                    maximumDate={getCurrentIstDatePickerValue()}
+                    timeZoneName="Asia/Kolkata"
                     onChange={(event, date) => {
                         setShowDatePicker(false);
                         if (event?.type === 'set' && date) {
@@ -765,7 +771,7 @@ export default function AttendanceList({ navigation }) {
                             <MaterialCommunityIcons name="clipboard-text-outline" size={48} color={theme.colors.borderStrong} />
                             <Text style={styles.stateTitle}>No attendance records</Text>
                             <Text style={styles.stateText}>
-                                No attendance entries found for {moment(selectedDate).format('DD MMM YYYY')}.
+                                No attendance entries found for {moment(formattedDateParam, 'YYYY-MM-DD', true).format('DD MMM YYYY')}.
                             </Text>
                         </View>
                     )}

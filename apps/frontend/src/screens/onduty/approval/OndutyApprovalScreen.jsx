@@ -30,6 +30,12 @@ import { _FCM_SENDER } from '../../../components/Utils/FCM';
 import socket from '../../../utils/Socket';
 import { useAppTheme } from '../../../theme';
 import {
+    formatDateTimeInIST,
+    formatDateInIST,
+    formatDateOnly,
+    getCurrentIstDatePickerValue,
+} from '../../../utils/istDateUtils';
+import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
 } from '../../../utils/NewRelicLogger';
@@ -69,14 +75,17 @@ const getRequests = (params, apiData, processedDocIds) => {
 
 const formatDate = (value) => {
     if (!value) return '—';
-    const parsed = moment(value);
-    return parsed.isValid() ? parsed.format('DD MMM YYYY') : String(value);
+    const date = formatDateInIST(value);
+    return date ? moment(date, 'YYYY-MM-DD', true).format('DD MMM YYYY') : String(value);
 };
 
 const formatTime = (value) => {
     if (!value || String(value).trim() === '' || value === '—' || value === 'null') return '—';
-    const parsed = moment(value, ['HH:mm:ss', 'HH:mm', 'h:mm A', 'hh:mm A', 'YYYY-MM-DD HH:mm:ss', moment.ISO_8601]);
-    return parsed.isValid() ? parsed.format('hh:mm A') : String(value);
+    const timeOnly = moment(value, ['HH:mm:ss', 'HH:mm', 'h:mm A', 'hh:mm A'], true);
+    if (timeOnly.isValid()) return timeOnly.format('hh:mm A');
+    const dateTime = formatDateTimeInIST(value);
+    const parsed = dateTime ? moment.parseZone(dateTime) : null;
+    return parsed?.isValid() ? parsed.format('hh:mm A') : String(value);
 };
 
 const getPhotoUri = (photo) => {
@@ -472,9 +481,9 @@ export default function OndutyApprovalScreen({ route, navigation }) {
         return requests.filter(item => {
             // Date filter
             if (selectedDate) {
-                const filterDateStr = moment(selectedDate).format('YYYY-MM-DD');
+                const filterDateStr = formatDateOnly(selectedDate);
                 const rawDate = item?.docdate || item?.docDate || item?.date || item?.createdAt;
-                const itemDateStr = rawDate ? moment(rawDate).format('YYYY-MM-DD') : '';
+                const itemDateStr = rawDate ? formatDateInIST(rawDate) : '';
                 if (itemDateStr !== filterDateStr) return false;
             }
 
@@ -819,7 +828,7 @@ export default function OndutyApprovalScreen({ route, navigation }) {
                                 style={[styles.datePickerText, selectedDate && styles.datePickerTextActive]}
                                 numberOfLines={1}
                             >
-                                {selectedDate ? moment(selectedDate).format('DD MMM YYYY') : 'All Dates'}
+                                {selectedDate ? moment(formatDateOnly(selectedDate), 'YYYY-MM-DD', true).format('DD MMM YYYY') : 'All Dates'}
                             </Text>
                             {selectedDate ? (
                                 <TouchableOpacity
@@ -840,9 +849,10 @@ export default function OndutyApprovalScreen({ route, navigation }) {
 
                 {showDatePicker && (
                     <DateTimePicker
-                        value={selectedDate || new Date()}
+                        value={selectedDate || getCurrentIstDatePickerValue()}
                         mode="date"
                         display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                        timeZoneName="Asia/Kolkata"
                         onChange={(event, date) => {
                             setShowDatePicker(false);
                             if (event?.type === 'set' && date) {

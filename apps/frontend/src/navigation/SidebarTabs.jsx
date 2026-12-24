@@ -9,7 +9,6 @@ const SiderBarTabs = [
     // { name: "Permission Entry", icon: <MaterialCommunityIcons name="account-clock-outline" size={24} color="#64748B" />, path: "pentry" },
     { name: "Attendance Approval", icon: <MaterialCommunityIcons name="clipboard-check-outline" size={24} color="#64748B" />, path: "attendance_approval" },
     { name: "User Control", icon: <MaterialIcons name="manage-accounts" size={24} color="#64748B" />, path: "USERANDROLES" },
-    { name: "DashBoard", icon: <MaterialIcons name="dashboard" size={24} color="#64748B" />, path: "DashBoard" },
     { name: "Location Tracking", icon: <MaterialCommunityIcons name="map-marker-path" size={24} color="#64748B" />, path: "map" },
   //  { name: "Change Password", icon: <MaterialIcons name="password" size={24} color="#64748B" />, path: "change_Password" },
     { name: "Reports", icon: <MaterialCommunityIcons name="chart-bar-stacked" size={24} color="#64748B" />, path: "report" },

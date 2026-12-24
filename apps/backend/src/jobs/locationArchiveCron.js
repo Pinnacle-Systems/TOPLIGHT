@@ -5,7 +5,7 @@ import nodeCron from 'node-cron';
 import { gzipSync, gunzipSync } from 'fflate';
 import { PrismaClient } from '../generated/prisma/index.js';
 import FileHandlerAndWrite from '../utils/fileHandler.js';
-import formatDateToOracle from '../utils/oracleDateFormat.js';
+import { getCurrentIstDateString, getIstDateRange } from '../utils/istDateRange.js';
 
 const ARCHIVE_LOCK_NAME = 'toplight-location-archive';
 let archiveRunInProgress = false;
@@ -52,7 +52,7 @@ export async function archiveAndPurgeLocations(prisma, {
   dirPath,
   currentDate,
   startOfDay,
-  endOfDay,
+  endExclusive,
   archiveWriter = (archivePath, records) => fs.promises.writeFile(
     archivePath,
     gzipSync(Buffer.from(serializeLocationRecords(records)), { level: 9 }),
@@ -74,7 +74,7 @@ export async function archiveAndPurgeLocations(prisma, {
 
       stage = 'fetching eligible records';
       const records = await tx.location.findMany({
-        where: { created_at: { gte: startOfDay, lte: endOfDay } },
+        where: { created_at: { gte: startOfDay, lt: endExclusive } },
         orderBy: { id: 'asc' },
       });
       if (records.length === 0) {
@@ -166,12 +166,12 @@ export async function archiveAndPurgeLocations(prisma, {
 }
 
 /**
- * Nightly cron job running at 23:50.
+ * Nightly cron job running at 23:59 IST.
  * Exports daily employee GPS tracking records into a compressed GZIP archive (.text.gz)
  * and purges only records contained in the verified archive.
  */
 export function scheduleLocationArchiveCron() {
-  nodeCron.schedule('50 23 * * *', async () => {
+  nodeCron.schedule('59 23 * * *', async () => {
     if (archiveRunInProgress) {
       console.log('[Cron:LocationArchive] A location archive run is already in progress; skipping.');
       return;
@@ -182,18 +182,15 @@ export function scheduleLocationArchiveCron() {
     try {
       prisma = new PrismaClient();
       const today = new Date();
-      const startOfDay = new Date(today);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(today);
-      endOfDay.setHours(23, 59, 59, 999);
-      const currentDate = formatDateToOracle(today).split(' ')[0];
+      const currentDate = getCurrentIstDateString(today);
+      const { startOfDay, endExclusive } = getIstDateRange(currentDate);
 
       console.log(`[Cron:LocationArchive] Starting nightly archive for ${currentDate}...`);
       await FileHandlerAndWrite((dirPath) => archiveAndPurgeLocations(prisma, {
         dirPath,
         currentDate,
         startOfDay,
-        endOfDay,
+        endExclusive,
       }));
     } catch (error) {
       console.error('[Cron:LocationArchive] Error in location archive cron job:', error);
@@ -207,9 +204,9 @@ export function scheduleLocationArchiveCron() {
       }
       archiveRunInProgress = false;
     }
-  }, { noOverlap: true });
+  }, { noOverlap: true, timezone: 'Asia/Kolkata' });
 
-  console.log('[Cron] Location archive cron job registered (runs daily at 23:50).');
+  console.log('[Cron] Location archive cron job registered (runs daily at 23:59 IST).');
 }
 
 export default scheduleLocationArchiveCron;

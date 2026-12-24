@@ -14,50 +14,8 @@ export const commonMastersApi = createApi({
             return headers;
         },
     }),
-    tagTypes: ['commonMast', 'common_delete', 'update_delete'],
+    tagTypes: ['common_delete', 'update_delete'],
     endpoints: (builder) => ({
-        getFinYear: builder.query({
-            query: () => ({
-                url: COMMON_MAST,
-                method: 'GET',
-                headers: {
-                    'Content-type': 'application/json; charset=UTF-8',
-                },
-            }),
-            providesTags: ['commonMast'],
-        }),
-        getBuyerName: builder.query({
-            query: () => ({
-                url: `${COMMON_MAST}/getBuyer`,
-                method: 'GET',
-                headers: {
-                    'Content-type': 'application/json; charset=UTF-8',
-                },
-            }),
-            providesTags: ['commonMast'],
-        }),
-        getMonth: builder.query({
-            query: ({ params } = {}) => ({
-                url: `${COMMON_MAST}/getMonth`,
-                method: 'GET',
-                params,
-                headers: {
-                    'Content-type': 'application/json; charset=UTF-8',
-                },
-            }),
-            providesTags: ['commonMast'],
-        }),
-        getCompCodeData: builder.query({
-            query: ({ params } = {}) => ({
-                url: `${COMMON_MAST}/getCompCodeData`,
-                method: 'GET',
-                params,
-                headers: {
-                    'Content-type': 'application/json; charset=UTF-8',
-                },
-            }),
-            providesTags: ['commonMast'],
-        }),
         delete_Common: builder.mutation({
             query: (payload) => ({
                 url: `${COMMON_MAST}/delete`,
@@ -86,10 +44,6 @@ export const commonMastersApi = createApi({
 });
 
 export const {
-    useGetFinYearQuery,
-    useGetBuyerNameQuery,
-    useGetMonthQuery,
-    useGetCompCodeDataQuery,
     useUpdate_CommonMutation,
     useDelete_CommonMutation,
 } = commonMastersApi;

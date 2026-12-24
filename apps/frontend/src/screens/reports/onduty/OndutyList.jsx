@@ -28,6 +28,12 @@ import FilterModel from '../../../components/filter_modal/FilterModel';
 import { useGet__VechileQuery, useGetHod_showable_dataQuery } from '../../../store/api/OndutyApi';
 import tailwind from 'twrnc';
 import { API_URL } from '@env';
+import {
+  formatDateTimeInIST,
+  formatDateInIST,
+  formatDateOnly,
+  getCurrentIstDatePickerValue,
+} from '../../../utils/istDateUtils';
 import Entypo from 'react-native-vector-icons/Entypo';
 import FontAwesome5 from 'react-native-vector-icons/FontAwesome5';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
@@ -68,9 +74,9 @@ const parseISTTime = (timeStr) => {
   if (typeof timeStr === 'string' && /^\d{2}:\d{2}:\d{2}$/.test(timeStr)) {
     return moment(timeStr, 'HH:mm:ss');
   }
-  return moment(timeStr, ['YYYY-MM-DD HH:mm:ss', moment.ISO_8601], true).isValid()
-    ? moment(timeStr, ['YYYY-MM-DD HH:mm:ss', moment.ISO_8601])
-    : moment(timeStr);
+  const istDateTime = formatDateTimeInIST(timeStr);
+  if (istDateTime) return moment.parseZone(istDateTime);
+  return null;
 };
 
 const friendlyDateTime = (timeStr) => {
@@ -85,12 +91,20 @@ const friendlyTime = (timeStr) => {
   return m && m.isValid() ? m.format('hh:mm A') : timeStr;
 };
 
+const friendlyDate = (dateTime) => {
+  const date = formatDateInIST(dateTime);
+  return date ? moment(date, 'YYYY-MM-DD', true).format('DD MMM YYYY') : '—';
+};
+
+const getCurrentIstReportTimestamp = () =>
+  moment.parseZone(formatDateTimeInIST(new Date())).format('YYYYMMDD_HHmmss');
+
 const ONDUTY_COLUMNS = [
     { key: '#', label: '#' },
     { key: 'docid', label: 'Doc ID', getValue: (item) => item?.docid || '-' },
     { key: 'employee', label: 'Employee Name', getValue: (item) => item?.empname || item?.createdBy_user?.username || 'Employee' },
     { key: 'userId', label: 'Emp ID', getValue: (item) => item?.userId || item?.idCard || '-' },
-    { key: 'docdate', label: 'Date', getValue: (item) => item?.docdate ? moment(item.docdate).format('DD MMM YYYY') : '-' },
+    { key: 'docdate', label: 'Date', getValue: (item) => friendlyDate(item?.docdate) },
     { key: 'inLocation', label: 'In Location', getValue: (item) => item?.in_location || '-' },
     { key: 'outLocation', label: 'Out Location', getValue: (item) => item?.out_location || '-' },
     { key: 'inTime', label: 'In Time', getValue: (item) => friendlyTime(item?.in_time) },
@@ -117,7 +131,7 @@ const OndutyList = ({ navigation }) => {
   const [status_filter, set_status_filter] = useState('');
   const [filterDate, setFilterDate] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [current_Date, setCurrent_Date] = useState(new Date());
+  const [current_Date, setCurrent_Date] = useState(getCurrentIstDatePickerValue);
   const [pickerTarget, setPickerTarget] = useState('filter');
   const [My_onduty, set_My_onduty] = useState(true);
   const [My_Summary, set_My_Summary] = useState(false);
@@ -308,10 +322,10 @@ const OndutyList = ({ navigation }) => {
 
   const matchDate = (item, targetDate) => {
     if (!targetDate) return true;
-    const target = moment(targetDate).format('YYYY-MM-DD');
+    const target = formatDateOnly(targetDate);
     const rawDate = item.docdate || item.docDate || item.createdAt;
     if (!rawDate) return false;
-    return moment(rawDate).format('YYYY-MM-DD') === target;
+    return formatDateInIST(rawDate) === target;
   };
 
   const matchSearch = (item) => {
@@ -394,7 +408,7 @@ const OndutyList = ({ navigation }) => {
           : currentExportSubtitle,
         columns: ONDUTY_COLUMNS,
         data: targetData,
-        fileName: `Onduty_Report${docSuffix}_${moment().format('YYYYMMDD_HHmmss')}`,
+        fileName: `Onduty_Report${docSuffix}_${getCurrentIstReportTimestamp()}`,
       });
       setExportModalVisible(false);
       setSingleItemToExport(null);
@@ -420,7 +434,7 @@ const OndutyList = ({ navigation }) => {
           : currentExportSubtitle,
         columns: ONDUTY_COLUMNS,
         data: targetData,
-        fileName: `Onduty_Report${docSuffix}_${moment().format('YYYYMMDD_HHmmss')}`,
+        fileName: `Onduty_Report${docSuffix}_${getCurrentIstReportTimestamp()}`,
         sheetName: singleItemToExport?.docid ? String(singleItemToExport.docid).slice(0, 31) : 'Onduty Report',
       });
       setExportModalVisible(false);
@@ -437,6 +451,7 @@ const OndutyList = ({ navigation }) => {
   // Render functions
   const renderItem = ({ item }) => {
     const statusMeta = getStatusStyle(item.approvalStatus);
+    const requestDate = formatDateInIST(item.docdate);
 
     return (
       <TouchableOpacity 
@@ -471,7 +486,7 @@ const OndutyList = ({ navigation }) => {
                 {item.empname || 'Employee'} {item.idCard && `(${item.idCard})`}
               </Text>
               <Text style={styles.requestDate}>
-                Requested: {moment(item.docdate).format('DD MMM YYYY')}
+                Requested: {requestDate ? moment(requestDate, 'YYYY-MM-DD', true).format('DD MMM YYYY') : '-'}
               </Text>
             </View>
           </View>
@@ -689,7 +704,7 @@ const OndutyList = ({ navigation }) => {
                   styles.dateFilterText,
                   filterDate && styles.dateFilterTextActive,
                 ]}>
-                  {filterDate ? `Date: ${moment(filterDate).format('DD MMM YYYY')}` : 'Select Date (All Dates)'}
+                  {filterDate ? `Date: ${moment(formatDateOnly(filterDate), 'YYYY-MM-DD', true).format('DD MMM YYYY')}` : 'Select Date (All Dates)'}
                 </Text>
               </TouchableOpacity>
               {filterDate && (
@@ -731,7 +746,7 @@ const OndutyList = ({ navigation }) => {
               )}
               {Boolean(filterDate) && (
                 <View style={styles.activeChip}>
-                  <Text style={styles.activeChipText}>{moment(filterDate).format('DD MMM YYYY')}</Text>
+                  <Text style={styles.activeChipText}>{moment(formatDateOnly(filterDate), 'YYYY-MM-DD', true).format('DD MMM YYYY')}</Text>
                   <TouchableOpacity onPress={() => setFilterDate(null)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
                     <MaterialCommunityIcons name="close" size={12} color={theme.colors.brand} />
                   </TouchableOpacity>
@@ -770,9 +785,10 @@ const OndutyList = ({ navigation }) => {
       {/* Date Picker */}
       {showPicker && (
         <DateTimePicker
-          value={pickerTarget === 'summary' ? (filterDate || current_Date) : (filterDate || new Date())}
+          value={pickerTarget === 'summary' ? (filterDate || current_Date) : (filterDate || getCurrentIstDatePickerValue())}
           mode="date"
           display={Platform.OS === 'android' ? 'calendar' : 'spinner'}
+          timeZoneName="Asia/Kolkata"
           onChange={handleDateChange}
         />
       )}
@@ -818,7 +834,7 @@ const OndutyList = ({ navigation }) => {
               >
                 <MaterialCommunityIcons name="calendar" size={16} color={theme.colors.text} style={{ marginRight: 6 }} />
                 <Text style={{ fontSize: 15, fontWeight: '700', color: theme.colors.text }}>
-                  {moment(filterDate || current_Date).format('DD MMM YYYY')}
+                  {moment(formatDateOnly(filterDate || current_Date), 'YYYY-MM-DD', true).format('DD MMM YYYY')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -929,7 +945,7 @@ const OndutyList = ({ navigation }) => {
                       <MaterialCommunityIcons name="calendar" size={16} color="#555" />
                       <Text style={styles.labelText}>Date</Text>
                     </View>
-                    <Text style={styles.detailValue}>{moment(selectedItem.docdate).format('DD MMM YYYY')}</Text>
+                    <Text style={styles.detailValue}>{friendlyDate(selectedItem.docdate)}</Text>
                   </View>
                 </View>
 

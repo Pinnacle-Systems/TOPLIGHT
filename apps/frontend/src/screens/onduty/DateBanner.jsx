@@ -1,18 +1,18 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import moment from 'moment';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useAppTheme } from '../../theme';
+import { formatDateTimeInIST } from '../../utils/istDateUtils';
 
 function getTodayDisplay() {
-    const now = new Date();
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const now = moment.parseZone(formatDateTimeInIST(new Date()));
     return {
-        day: days[now.getDay()],
-        date: now.getDate(),
-        month: months[now.getMonth()],
-        year: now.getFullYear(),
-        time: now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+        day: now.format('dddd'),
+        date: Number(now.format('D')),
+        month: now.format('MMM'),
+        year: Number(now.format('YYYY')),
+        time: now.format('hh:mm A'),
     };
 }
 

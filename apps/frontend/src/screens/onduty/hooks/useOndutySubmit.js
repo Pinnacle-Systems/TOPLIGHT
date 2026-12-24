@@ -25,6 +25,7 @@ import { fetchFreshOndutyLocation, validateOndutyFix, locationFailure, LOCATION_
 import { _FCM_SENDER } from '../../../components/Utils/FCM';
 import socket from '../../../utils/Socket';
 import { formatUserFriendlyError } from '../../../utils/userFriendlyError';
+import { formatDateTimeInIST } from '../../../utils/istDateUtils';
 import { CustomNavigation } from '../../../components/Utils/NavigationRef';
 import {
     recordNewRelicErrorEvent,
@@ -266,7 +267,7 @@ export function useOndutySubmit({
 
             formData.append('userId', UserSelect?.UserId || '0');
             formData.append('idcard', UserSelect?.UserId || '0');
-            formData.append('docdate', new Date().toISOString());
+            formData.append('docdate', formatDateTimeInIST(new Date()));
             formData.append('others', formState.others || 'No reason provided');
             formData.append('create', '1');
             formData.append('docid', finalDocId);

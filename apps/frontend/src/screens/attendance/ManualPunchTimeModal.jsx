@@ -12,13 +12,20 @@ import {
 import DateTimePicker from '@react-native-community/datetimepicker';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useAppTheme } from '../../theme';
+import {
+    formatDateTimeInIST,
+    getCurrentIstDateTimePickerValue,
+} from '../../utils/istDateUtils';
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
 export const formatSelectedTime12h = (date) => {
     if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '--:--';
-    const rawHours = date.getHours();
-    const minutes = pad2(date.getMinutes());
+    const time = formatDateTimeInIST(date)?.slice(11, 16);
+    if (!time) return '--:--';
+    const [hour, minute] = time.split(':').map(Number);
+    const rawHours = hour;
+    const minutes = pad2(minute);
     const ampm = rawHours >= 12 ? 'PM' : 'AM';
     const hours12 = rawHours % 12 || 12;
     return `${pad2(hours12)}:${minutes} ${ampm}`;
@@ -98,12 +105,12 @@ export default function ManualPunchTimeModal({
     const { theme } = useAppTheme();
     const styles = useMemo(() => createStyles(theme), [theme]);
 
-    const [selectedTime, setSelectedTime] = useState(() => new Date());
+    const [selectedTime, setSelectedTime] = useState(getCurrentIstDateTimePickerValue);
     const [showTimePicker, setShowTimePicker] = useState(false);
 
     useEffect(() => {
         if (visible) {
-            setSelectedTime(new Date());
+            setSelectedTime(getCurrentIstDateTimePickerValue());
             setShowTimePicker(false);
         }
     }, [visible, employee?.idcard, employee?.IDCARD, punchType]);
@@ -122,7 +129,9 @@ export default function ManualPunchTimeModal({
         const minAllowedMinutes = parseTimeToMinutes(latestPunch.atttime);
         if (minAllowedMinutes == null) return '';
 
-        const chosenMinutes = selectedTime.getHours() * 60 + selectedTime.getMinutes();
+        const selectedTimeValue = formatDateTimeInIST(selectedTime)?.slice(11, 16);
+        const [selectedHour, selectedMinute] = (selectedTimeValue || '').split(':').map(Number);
+        const chosenMinutes = selectedHour * 60 + selectedMinute;
         if (chosenMinutes < minAllowedMinutes) {
             const actionLabel = isPunchIn ? 'Punch in' : 'Punch out';
             const lastLabel = latestPunch.inout === 1 ? 'punch in' : 'punch out';
@@ -140,14 +149,13 @@ export default function ManualPunchTimeModal({
         if (event?.type === 'dismissed' || !date) return;
 
         // Clear seconds when user manually selects a time on the picker
-        const normalized = new Date(date);
-        normalized.setSeconds(0, 0);
+        const normalized = new Date(Math.floor(date.getTime() / 60000) * 60000);
         setSelectedTime(normalized);
         onClearError?.();
     };
 
     const handleSetNow = () => {
-        setSelectedTime(new Date());
+        setSelectedTime(getCurrentIstDateTimePickerValue());
         onClearError?.();
     };
 
@@ -255,6 +263,7 @@ export default function ManualPunchTimeModal({
                                     value={selectedTime}
                                     mode="time"
                                     is24Hour={false}
+                                    timeZoneName="Asia/Kolkata"
                                     display={Platform.OS === 'ios' ? 'spinner' : 'default'}
                                     maximumDate={new Date()}
                                     onChange={handleTimeChange}

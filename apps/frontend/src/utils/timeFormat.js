@@ -1,4 +1,5 @@
 import moment from 'moment';
+import { formatDateTimeInIST } from './istDateUtils';
 
 const EMPTY_TIME_TOKENS = new Set(['--:--', '-', 'null', 'undefined']);
 
@@ -22,15 +23,9 @@ export function formatTimeIST(value) {
         }
     }
 
-    const parsed = moment(str, [
-        'HH:mm:ss',
-        'HH:mm',
-        'H:m:s',
-        'H:m',
-        'YYYY-MM-DD HH:mm:ss',
-        'YYYY-MM-DDTHH:mm:ss',
-        moment.ISO_8601,
-    ]);
+    const istDateTime = formatDateTimeInIST(str);
+    if (!istDateTime) return str;
+    const parsed = moment.parseZone(istDateTime);
     return parsed.isValid() ? parsed.format('hh:mm A') : str;
 }
 

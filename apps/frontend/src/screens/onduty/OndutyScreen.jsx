@@ -53,6 +53,7 @@ import OndutyStartKmModal from './OndutyStartKmModal';
 import OndutyEndKmModal from './OndutyEndKmModal';
 import CameraModal from '../../components/Modal/CameraModal';
 import { useAppTheme } from '../../theme';
+import { formatDateTimeInIST } from '../../utils/istDateUtils';
 
 const IMAGE_CONFIG = {
     maxWidth: 1024,
@@ -368,7 +369,7 @@ export default function OndutyScreen() {
             const docid = `${UserSelect.GCOMPCODE}/OND-${count}`;
             dispatch(setOndutyDocId({
                 docid,
-                docdate: new Date().toISOString(),
+                docdate: formatDateTimeInIST(new Date()),
                 idcard: UserSelect.UserId,
                 empname: UserSelect.EMPNAME,
             }));

@@ -1,3 +1,5 @@
+import { formatDateTimeInIST } from '../../utils/istDateUtils';
+
 const pad2 = (value) => String(value).padStart(2, '0');
 
 /**
@@ -8,7 +10,7 @@ export const formatPunchTime24 = (punchTime) => {
 
   if (punchTime instanceof Date) {
     if (Number.isNaN(punchTime.getTime())) return undefined;
-    return `${pad2(punchTime.getHours())}:${pad2(punchTime.getMinutes())}:${pad2(punchTime.getSeconds())}`;
+    return formatDateTimeInIST(punchTime)?.slice(11, 19);
   }
 
   const trimmed = String(punchTime).trim();

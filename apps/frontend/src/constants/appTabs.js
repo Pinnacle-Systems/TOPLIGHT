@@ -8,7 +8,6 @@ const appTabs = [
     { key: "onduty_approval", name: "onduty_approval", list: true, default: false, list_name: "Onduty Approval" },
     { key: "attendance_approval", name: "attendance_approval", list: true, default: false, list_name: "Attendance Approval" },
     { key: "att_approval", name: "att_approval", list: true, default: false, list_name: "Attendance Approval" },
-    { key: "DashBoard", name: "DashBoard", list: true, default:false, list_name: "DashBoard" },
     { key: "map", name: "map", list: true, default: false, list_name: "Location Tracking" },
     { key: "uinfo", name: "uinfo", list: true, default: false, list_name: "User Info" },
     { key: "logs", name: "logs", list: true, default: false, list_name: "Login Logs" },

@@ -16,7 +16,7 @@ import {
   attendance,
 } from './routes/index.js';
 
-import { getCommonData, getRootInfo, getHealthStatus } from './controllers/commonController.js';
+import { getRootInfo, getHealthStatus } from './controllers/commonController.js';
 import { logServiceError } from './utils/logger.js';
 
 // BigInt JSON serialization patch
@@ -51,7 +51,6 @@ export function createApp() {
   // ── System & Diagnostic Endpoints ──────────────────────────────────────────
   app.get('/', getRootInfo);
   app.get('/health', getHealthStatus);
-  app.post('/getCommon', getCommonData);
 
   // ── Domain API Routes ──────────────────────────────────────────────────────
   app.use('/users', user);

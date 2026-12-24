@@ -17,7 +17,7 @@ export const UsersApi = createApi({
         }
     }),
     tagTypes: [
-        "Login", "Users", "UsersDetails", "UsersRole", "UsersDes", 
+        "Login", "Users", "UsersDetails", "UsersRole", 
         "createRoleOnPage", "UpdateRoleonPage", "UsersCreate", "get_Change_Settings","LoginLogs",
         "EmployeeAttendance"
     ],
@@ -43,16 +43,6 @@ export const UsersApi = createApi({
             }),
             providesTags: ["Users"],
         }),
-        getUserDet: builder.query({
-            query: () => ({
-                url: `${USERS_API}/getUserDet`,
-                method: "GET",
-                headers: {
-                    "Content-type": "application/json; charset=UTF-8",
-                },
-            }),
-            providesTags: ["Users"],
-        }),
         getUserBasicDetails: builder.query({
             query: ({ Idcard, ismul } = {}) => ({
                 url: `${USERS_API}/getUserBasicDetails`,
@@ -63,27 +53,6 @@ export const UsersApi = createApi({
                 },
             }),
             providesTags: ["UsersDetails"],
-        }),
-        getDesignation: builder.query({
-            query: () => ({
-                url: `${USERS_API}/getDesignation`,
-                method: "GET",
-                headers: {
-                    "Content-type": "application/json; charset=UTF-8",
-                },
-            }),
-            providesTags: ["UsersDes"],
-        }),
-        getRolesOnPage: builder.query({
-            query: (params) => ({
-                url: `${USERS_API}/getRolesOnPage`,
-                method: "GET",
-                headers: {
-                    "Content-type": "application/json; charset=UTF-8",
-                },
-                params,
-            }),
-            providesTags: ["UsersRole"],
         }),
         getUserRolesOnPage: builder.query({
             query: (params) => ({
@@ -244,10 +213,7 @@ export const UsersApi = createApi({
 export const {
     useLoginUserMutation,
     useGetUsersQuery,
-    useGetUserDetQuery,
     useGetUserBasicDetailsQuery,
-    useGetDesignationQuery,
-    useGetRolesOnPageQuery,
     useGetUserRolesOnPageQuery,
     useGetCreatedRolesOnPageQuery,
     useCreateRoleOnPageMutation,

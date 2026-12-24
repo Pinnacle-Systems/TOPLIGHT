@@ -21,6 +21,13 @@ import {
     useGet_tracking_usersQuery,
 } from '../../store/api/OndutyApi';
 import { useAppTheme } from '../../theme';
+import {
+    formatDateOnly,
+    formatDateTimeInIST,
+    getCurrentIstDateString,
+    getCurrentIstDatePickerValue,
+    getIstDatePickerValue,
+} from '../../utils/istDateUtils';
 import socket from '../../utils/Socket';
 import {
     recordNewRelicErrorEvent,
@@ -38,6 +45,12 @@ const SOCKET_LOCATION_WAIT_MS = 15 * 1000;
 
 const pointTimestamp = point => point?.timestamp || point?.timeStamp || point?.createdAt;
 const pointLocation = point => point?.address || point?.locationName || point?.location || null;
+const formatIstMoment = value => {
+    const dateTime = formatDateTimeInIST(value);
+    return dateTime ? moment.parseZone(dateTime) : null;
+};
+const pointSortTimestamp = point =>
+    getLocationCaptureTimestamp(point) ?? formatIstMoment(point?.createdAt)?.valueOf() ?? 0;
 
 function createMapHtml(points) {
     const safePoints = points.filter(isValidPoint).map(point => ({
@@ -86,7 +99,9 @@ function createMapHtml(points) {
           iconAnchor: [12, 12]
         });
         const locationMarker = L.marker([locationPoint.latitude, locationPoint.longitude], { icon }).addTo(map);
-        const time = locationPoint.timestamp ? new Date(locationPoint.timestamp).toLocaleString() : 'Time unavailable';
+        const time = locationPoint.timestamp
+          ? new Date(locationPoint.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+          : 'Time unavailable';
         const loc = locationPoint.location ? '<br><span style="font-size:11px;color:#475569">' + locationPoint.location + '</span>' : '';
         locationMarker.bindPopup('<strong>' + label + '</strong><br>' + time + loc);
       };
@@ -106,7 +121,7 @@ export default function LocationTrackingScreen() {
     const selfId = String(user?.UserId || user?.IDCARD || '');
     const [selectedUserId, setSelectedUserId] = useState(selfId);
     const [mode, setMode] = useState('live');
-    const [date, setDate] = useState(new Date());
+    const [date, setDate] = useState(getCurrentIstDatePickerValue);
 
     // Filter controls
     const [showFilters, setShowFilters] = useState(false);
@@ -348,7 +363,7 @@ export default function LocationTrackingScreen() {
         }, null);
     }, [persistedLivePoint, socketPoint]);
 
-    const historyDate = moment(date).format('YYYY-MM-DD');
+    const historyDate = formatDateOnly(date);
     const {
         data: historyResponse,
         error: historyQueryError,
@@ -376,7 +391,7 @@ export default function LocationTrackingScreen() {
 
     const historyCards = useMemo(() => trips.map(([docId, points], index) => {
         const sortedPoints = [...points].sort(
-            (left, right) => new Date(pointTimestamp(left) || 0).getTime() - new Date(pointTimestamp(right) || 0).getTime(),
+            (left, right) => pointSortTimestamp(left) - pointSortTimestamp(right),
         );
         const firstPoint = sortedPoints[0];
         const lastPoint = sortedPoints[sortedPoints.length - 1];
@@ -711,7 +726,7 @@ export default function LocationTrackingScreen() {
 
                 {mode === 'history' && (
                     <View style={styles.historyControls}>
-                        <DateInput date={date} setDate={setDate} />
+                        <DateInput date={date} setDate={setDate} timeZoneName="Asia/Kolkata" />
                         {availableDates.length > 0 && (
                             <View style={styles.availableDatesWrap}>
                                 <Text style={styles.availableDatesTitle}>Available trip dates:</Text>
@@ -721,7 +736,7 @@ export default function LocationTrackingScreen() {
                                         return (
                                             <TouchableOpacity
                                                 key={dateStr}
-                                                onPress={() => setDate(moment(dateStr, 'YYYY-MM-DD').toDate())}
+                                                onPress={() => setDate(getIstDatePickerValue(dateStr))}
                                                 style={[styles.dateChip, isSelected && styles.dateChipSelected]}
                                             >
                                                 <MaterialCommunityIcons
@@ -849,7 +864,7 @@ export default function LocationTrackingScreen() {
                                     <MaterialCommunityIcons name="clock-outline" size={16} color={theme.colors.textMuted} />
                                     <Text style={styles.statText}>
                                         {lastUpdate
-                                            ? `Captured ${moment(lastUpdate).format('DD MMM YYYY, hh:mm:ss A')} (${moment(lastUpdate).fromNow()})`
+                                            ? `Captured ${formatIstMoment(lastUpdate)?.format('DD MMM YYYY, hh:mm:ss A')} (${formatIstMoment(lastUpdate)?.fromNow()})`
                                             : 'Capture time unavailable'}
                                     </Text>
                                 </View>
@@ -880,9 +895,9 @@ export default function LocationTrackingScreen() {
                         <View style={styles.historyHeader}>
                             <View style={styles.historyHeaderCopy}>
                                 <Text style={styles.historyDateLabel}>
-                                    {moment(date).isSame(moment(), 'day')
-                                        ? `Today, ${moment(date).format('DD MMM YYYY')}`
-                                        : moment(date).format('dddd, DD MMM YYYY')}
+                                    {formatDateOnly(date) === getCurrentIstDateString()
+                                        ? `Today, ${moment(formatDateOnly(date), 'YYYY-MM-DD', true).format('DD MMM YYYY')}`
+                                        : moment(formatDateOnly(date), 'YYYY-MM-DD', true).format('dddd, DD MMM YYYY')}
                                 </Text>
                                 <Text style={styles.historyEmployee} numberOfLines={1}>
                                     {selectedStaff?.empName || selectedStaff?.empname || selectedStaff?.userName || selectedUserId || 'Select an employee'}
@@ -941,8 +956,8 @@ export default function LocationTrackingScreen() {
                                             <View style={styles.historyTimeRow}>
                                                 <MaterialCommunityIcons name="clock-outline" size={16} color={theme.colors.textMuted} />
                                                 <Text style={styles.historyTimeText}>
-                                                    {firstTime ? moment(firstTime).format('hh:mm A') : 'Time unavailable'}
-                                                    {hasDifferentEnd ? `  →  ${moment(lastTime).format('hh:mm A')}` : ''}
+                                                    {firstTime ? formatIstMoment(firstTime)?.format('hh:mm A') : 'Time unavailable'}
+                                                    {hasDifferentEnd ? `  →  ${formatIstMoment(lastTime)?.format('hh:mm A')}` : ''}
                                                 </Text>
                                             </View>
 

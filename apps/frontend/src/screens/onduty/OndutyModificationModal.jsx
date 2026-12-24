@@ -15,6 +15,7 @@ import moment from 'moment';
 import { useGet__Onduty_editQuery } from '../../store/api/OndutyApi';
 import { useAppTheme } from '../../theme';
 import { recordNewRelicErrorEvent } from '../../utils/NewRelicLogger';
+import { formatDateTimeInIST } from '../../utils/istDateUtils';
 
 export default function OndutyModificationModal({ visible, onClose }) {
     const { theme } = useAppTheme();
@@ -51,7 +52,9 @@ export default function OndutyModificationModal({ visible, onClose }) {
 
     const formatTime = (timeStr) => {
         if (!timeStr) return '—';
-        return moment(timeStr).isValid() ? moment(timeStr).format('DD MMM, hh:mm A') : timeStr;
+        const istDateTime = formatDateTimeInIST(timeStr);
+        const parsed = istDateTime ? moment.parseZone(istDateTime) : null;
+        return parsed?.isValid() ? parsed.format('DD MMM, hh:mm A') : timeStr;
     };
 
     return (

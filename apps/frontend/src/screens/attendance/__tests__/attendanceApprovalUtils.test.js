@@ -6,6 +6,7 @@ import {
     getPunchDirection,
     normalizeLatestPunchDirection,
 } from '../attendanceApprovalUtils';
+import { getIstDatePickerValue } from '../../../utils/istDateUtils';
 
 describe('attendance approval punch status', () => {
     it('uses valid INOUT values and falls back to PMNO only when needed', () => {
@@ -44,12 +45,12 @@ describe('attendance approval punch status', () => {
         ];
         const filtered = filterAttendanceApprovalItems(rows, {
             searchQuery: 'alice',
-            selectedDate: new Date(2026, 11, 15),
+            selectedDate: getIstDatePickerValue('2026-12-15'),
             selectedEmployeeId: 'E1',
         });
 
         expect(filtered).toHaveLength(2);
-        expect(getAttendanceApprovalCounts(filtered, new Date(2026, 11, 15, 12))).toEqual({
+        expect(getAttendanceApprovalCounts(filtered, new Date('2026-12-15T12:00:00+05:30'))).toEqual({
             all: 2,
             today: 2,
             punchedIn: 1,
@@ -64,15 +65,30 @@ describe('attendance approval punch status', () => {
             { idcard: 'E1', empname: 'Alice', dateStr: '2026-12-14', lastInout: 1 },
         ], {
             searchQuery: 'nobody',
-            selectedDate: new Date(2026, 11, 15),
+            selectedDate: getIstDatePickerValue('2026-12-15'),
             selectedEmployeeId: 'E1',
         });
 
-        expect(getAttendanceApprovalCounts(filtered, new Date(2026, 11, 15, 12))).toEqual({
+        expect(getAttendanceApprovalCounts(filtered, new Date('2026-12-15T12:00:00+05:30'))).toEqual({
             all: 0,
             today: 0,
             punchedIn: 0,
             punchedOut: 0,
         });
+    });
+
+    it('filters backend timestamps by their IST calendar date', () => {
+        const rows = [
+            { idcard: 'E1', dateStr: '2026-12-24T18:30:00.000Z', lastInout: 1 },
+            { idcard: 'E2', dateStr: '2026-12-24T18:29:59.999Z', lastInout: 0 },
+        ];
+        const selectedDate = getIstDatePickerValue('2026-12-25');
+        const now = new Date('2026-12-24T19:00:00.000Z');
+
+        const filtered = filterAttendanceApprovalItems(rows, { selectedDate });
+
+        expect(filtered).toEqual([rows[0]]);
+        expect(filterAttendanceApprovalByTab(rows, 'today', now)).toEqual([rows[0]]);
+        expect(getAttendanceApprovalCounts(rows, now).today).toBe(1);
     });
 });

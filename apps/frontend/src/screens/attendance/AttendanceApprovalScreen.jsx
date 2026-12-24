@@ -22,6 +22,12 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useGetEmployeeIdsWithAttQuery } from '../../store/api/userApi';
 import { useGetAttendanceApprovalListQuery, useRequestAttendance_ApprovalMutation } from '../../store/api/attendanceApi';
 import { useAppTheme } from '../../theme';
+import {
+    formatDateInIST,
+    formatDateOnly,
+    getCurrentIstDatePickerValue,
+    getCurrentIstDateString,
+} from '../../utils/istDateUtils';
 import socket from '../../utils/Socket';
 import {
     recordNewRelicErrorEvent,
@@ -364,7 +370,8 @@ export default function AttendanceApprovalScreen({ navigation }) {
 
             // Normalize date to YYYY-MM-DD
             const rawDate = item.dateStr || item.attDateStr || item.date || item.docdate || item.docDate || item.createdAt;
-            const dateStr = rawDate ? moment(rawDate).format('YYYY-MM-DD') : moment().format('YYYY-MM-DD');
+            const dateStr = (rawDate ? formatDateInIST(rawDate) : getCurrentIstDateString()) ||
+                getCurrentIstDateString();
             const groupKey = `${empId}_${dateStr}`;
 
             if (!grouped[groupKey]) {
@@ -782,7 +789,7 @@ export default function AttendanceApprovalScreen({ navigation }) {
                                 style={[styles.datePickerText, selectedDate && styles.datePickerTextActive]}
                                 numberOfLines={1}
                             >
-                                {selectedDate ? moment(selectedDate).format('DD MMM YYYY') : 'All Dates'}
+                                {selectedDate ? moment(formatDateOnly(selectedDate), 'YYYY-MM-DD', true).format('DD MMM YYYY') : 'All Dates'}
                             </Text>
                             {selectedDate ? (
                                 <TouchableOpacity
@@ -803,9 +810,10 @@ export default function AttendanceApprovalScreen({ navigation }) {
 
                 {showDatePicker && (
                     <DateTimePicker
-                        value={selectedDate || new Date()}
+                        value={selectedDate || getCurrentIstDatePickerValue()}
                         mode="date"
                         display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                        timeZoneName="Asia/Kolkata"
                         onChange={(event, date) => {
                             setShowDatePicker(false);
                             if (event?.type === 'set' && date) {

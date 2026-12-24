@@ -1,3 +1,5 @@
+import { formatDateTimeInIST } from '../../utils/istDateUtils';
+
 export const LIVE_LOCATION_STALE_MS = 5 * 60 * 1000;
 
 export const hasActiveOnDutySession = employee => employee?.isLive === true;
@@ -23,7 +25,8 @@ export const getLocationCaptureTimestamp = point => {
         return numeric;
     }
 
-    const parsed = Date.parse(raw);
+    const istDateTime = formatDateTimeInIST(raw);
+    const parsed = istDateTime ? Date.parse(istDateTime) : NaN;
     return Number.isFinite(parsed) ? parsed : null;
 };
 

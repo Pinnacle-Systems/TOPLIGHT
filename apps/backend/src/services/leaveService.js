@@ -7,6 +7,7 @@ import { log } from "node:console";// Function exported through global db config
 import { mapLeave, mapLeaveSingle } from "../utils/responseMapper.js";
 import { normalizePrismaLeaveEntry } from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
+import { mapOracleRows } from "../utils/oracleRows.js";
 
 
 export async function get(req, res) {
@@ -71,14 +72,7 @@ export async function getLeaves(req, res) {
        
 
 
-          const transformedResult = result?.rows?.map(row => {
-            const keyValuePair = {};
-            // Assuming the first row contains the column names
-            result.metaData.forEach((col, index) => {
-              keyValuePair[col.name] = row[index];
-            });
-            return keyValuePair;
-           });
+        const transformedResult = mapOracleRows(result);
         
         
      
@@ -194,14 +188,7 @@ ORDER BY TO_NUMBER(IDCARD),LCODE`,Idcard ? {FINYEAR:activeFinYear,COMPCODE,ID:Id
 
 
 
-const transformedResult = result?.rows?.map(row => {
-        const keyValuePair = {};
-        // Assuming the first row contains the column names
-        result.metaData.forEach((col, index) => {
-          keyValuePair[col.name] = row[index];
-        });
-        return keyValuePair;
-       });
+const transformedResult = mapOracleRows(result);
        
 
 
@@ -317,13 +304,7 @@ ORDER BY TO_NUMBER(IDCARD),LCODE`,
                 : { COMPCODE, ...(LCODE && { LCODE }) }
         );
 
-        const transformedResult = result?.rows?.map(row => {
-            const keyValuePair = {};
-            result.metaData.forEach((col, index) => {
-                keyValuePair[col.name] = row[index];
-            });
-            return keyValuePair;
-        });
+        const transformedResult = mapOracleRows(result);
 
         console.log("LOAD", transformedResult);
         return res.json({ statusCode: 0, data: transformedResult });

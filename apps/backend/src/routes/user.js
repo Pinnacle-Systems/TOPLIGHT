@@ -4,9 +4,6 @@ import {
   create,
   get,
   getOne,
-  getUserDet,
-  getDesignation,
-  getRolesOnPage,
   createRoleOnPage,
   getUserDetails,
   UpdateRoleOnPage,
@@ -18,7 +15,6 @@ import {
   get_hod_token,
   get_refresh_token,
   get_fcm_token,
-  verify_Otp_and_change_pass,
   getUserRolesOnPage,
   getCreatedRolesOnPage,
   Change_Settings,
@@ -33,16 +29,12 @@ const router = Router();
 
 // ── Authentication & Password ──────────────────────────────────────────────
 router.post('/login', login);
-router.post('/change_password', verify_Otp_and_change_pass);
-router.post('/password/change', verify_Otp_and_change_pass);
 router.get('/get_refresh_token', get_refresh_token);
 router.get('/refresh-token', get_refresh_token);
 
 // ── User CRUD ──────────────────────────────────────────────────────────────
 router.post('/', create);
 router.get('/', get);
-router.get('/getUserDet', getUserDet);
-router.get('/details', getUserDet);
 router.get('/userDetails', getOne);
 router.get('/getUserBasicDetails', getUserDetails);
 router.get('/basic-details', getUserDetails);
@@ -53,10 +45,6 @@ router.get('/getUserImage/:USERNAME', getUserImage);
 router.get('/image/:USERNAME', getUserImage);
 
 // ── Roles & Designations ───────────────────────────────────────────────────
-router.get('/getDesignation', getDesignation);
-router.get('/designations', getDesignation);
-router.get('/getRolesOnPage', getRolesOnPage);
-router.get('/roles', getRolesOnPage);
 router.post('/createRoleOnPage', createRoleOnPage);
 router.post('/roles/create', createRoleOnPage);
 router.post('/UpdateRoleOnPage', UpdateRoleOnPage);

@@ -5,7 +5,7 @@ import formatDateToOracle from "../utils/oracleDateFormat.js";
 import { getConnection } from "../constants/dbConnection.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { compressedFilePaths, jsonFilePaths } from "../utils/paths.js";
-import { mapOnduty, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
+import { mapOnduty as mapOndutyFields, mapOndutyeSingle, mapOndutyMaster, mapOndutyMasterList } from "../utils/responseMapper.js";
 import {
   normalizePrismaLeaveEntry,
   normalizePrismaLocation,
@@ -18,6 +18,19 @@ import {
   toSnakeCaseFields,
 } from "../utils/prismaFieldMapper.js";
 import { logServiceError } from "../utils/logger.js";
+import { mapOracleRows } from "../utils/oracleRows.js";
+import {
+  getCurrentIstDateString,
+  getIstDateRange,
+} from "../utils/istDateRange.js";
+import {
+  parseIstDateTime,
+  serializeIstDateValues,
+} from "../utils/istDateTime.js";
+import {
+  mergeLocationHistoryRecords,
+  sortHistoryPoints,
+} from "../utils/locationHistoryUtils.js";
 import {
   enqueueOndutyOracleWrite,
   submitOndutyOracleWrite,
@@ -43,12 +56,13 @@ import { getIO } from "../sockets/socketHandler.js";
 
 const geocodeCache = new Map();
 
+function mapOnduty(row) {
+  return serializeIstDateValues(mapOndutyFields(row));
+}
+
 function getCurrentDayRange(now = new Date()) {
-  const startOfDay = new Date(now);
-  startOfDay.setHours(0, 0, 0, 0);
-  const endOfDay = new Date(now);
-  endOfDay.setHours(23, 59, 59, 999);
-  return { gte: startOfDay, lte: endOfDay };
+  const { startOfDay, endExclusive } = getIstDateRange(getCurrentIstDateString(now));
+  return { gte: startOfDay, lt: endExclusive };
 }
 
 function getCurrentOndutyDateWhere(now = new Date()) {
@@ -227,45 +241,10 @@ export async function get__vechilekm(req, res) {
 
 
 
-export async function Add__vechilekm(req, res) {
-  const COMPCODE = String(req?.headers?.compcode).toUpperCase()
-  const Idcard = String(req?.headers?.idcard)
-  const VEHICLE = req?.body
-
-
-
-  // const id=req.query?.id
-  try {
-    const vehicleData = {
-      ...toSnakeCaseFields(VEHICLE),
-      comp_code: COMPCODE,
-      ...(VEHICLE?.vehicleNo ? { vehicle_no: "" + Idcard } : {}),
-    };
-    const result = normalizePrismaVehicleKm(await prisma_Connector.vechile_km.upsert({
-      where: { vehicle_no: VEHICLE?.vehicleNo || "" + Idcard },
-      create: vehicleData,
-      update: vehicleData,
-    }));
-    if (result?.id) {
-
-
-      res.json({ status: 1, data: VEHICLE?.VEHICLENO ? result : { ...result, VEHICLENO: undefined } })
-    } else {
-      res.json({ status: 0, data: [] })
-    }
-  }
-  catch (err) {
-    logServiceError('OnDutyService:Add__vechilekm', err, req);
-    console.error(err);
-
-  }
-}
-
-
-
 
 export async function get__Vechile(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
+  const currentIstDate = getCurrentIstDateString();
   const where = req?.query?.where ? JSON.parse(req?.query?.where) : undefined;
   console.log("where", where);
 
@@ -284,20 +263,15 @@ export async function get__Vechile(req, res) {
                 LEFT JOIN HRVEHMAST D ON B.VEHICLENO=D.HRVEHMASTID
                 JOIN GTINSCOMPMAST E ON B.INSUREDBY=E.GTINSCOMPMASTID
                 JOIN GTCOMPMAST F ON A.COMPGROUP=F.COMPCODE
-                WHERE F.COMPCODE=:COMPCODE AND B.VALIDTO-TO_DATE(SYSDATE) >= 0
+                WHERE F.COMPCODE=:COMPCODE
+                  AND B.VALIDTO >= TO_DATE(:CURRENT_IST_DATE, 'YYYY-MM-DD')
              ) AA
         `;
 
-    const oracleResult = await connection.execute(sql, { COMPCODE });
-    const transformedResult = oracleResult?.rows?.map(row => {
-      const keyValuePair = {};
-      oracleResult.metaData.forEach((col, index) => {
-        keyValuePair[col.name] = row[index];
-      });
-      return keyValuePair;
-    });
+    const oracleResult = await connection.execute(sql, { COMPCODE, CURRENT_IST_DATE: currentIstDate });
+    const transformedResult = mapOracleRows(oracleResult);
 
-    return res.json({ statusCode: 0, data: transformedResult || [] });
+    return res.json({ statusCode: 0, data: serializeIstDateValues(transformedResult) });
   }
   catch (err) {
     logServiceError('OnDutyService:get__Vechile', err, req);
@@ -401,7 +375,7 @@ export async function getDocId(req, res) {
           activeSession: true,
           docId: activeSession.docId,
           docid: activeSession.docId,
-          docDate: activeSession.docDate,
+          docDate: serializeIstDateValues({ docDate: activeSession.docDate }).docDate,
           inOut: activeSession.inOut,
         },
       });
@@ -526,7 +500,7 @@ function buildPrismaData(body, photoname, in_time) {
     outLatitude: body.outLatitude ?? (body.out_latitude != null ? String(body.out_latitude) : null),
     outLongtiude: body.outLongtiude ?? (body.out_longtiude != null ? String(body.out_longtiude) : null),
     outAddress: body.outAddress ?? body.out_address ?? null,
-    docDate: docDate ? new Date(docDate) : (docdate ? new Date(docdate) : new Date()),
+    docDate: parseIstDateTime(docDate ?? docdate ?? new Date()),
     group: group ?? 'onduty',
     toOnduty: toOnduty === true || toOnduty === 'true' || to_onduty === true || to_onduty === 'true',
     photo: photoname ? String(photoname).trim() : null,
@@ -536,61 +510,6 @@ function buildPrismaData(body, photoname, in_time) {
   };
 
   return data;
-}
-
-async function reserveDocid(COMPCODE, idcard) {
-  return prisma_Connector.$transaction(tx => withOracleConnection(async oracleConnection => {
-    const next = await getNextAvailableOndutyDocId({
-      compCode: COMPCODE,
-      client: tx,
-      oracleConnection,
-    });
-    return normalizePrismaOnDuty(await tx.on_duty.create({
-      data: {
-        doc_id: next.docId,
-        id_card: idcard,
-        comp_code: COMPCODE,
-        in_out: '',
-        create: 0,
-      },
-    }));
-  }), { maxWait: 15000, timeout: 60000 });
-}
-
-export async function stTrack(req, res) {
-  const COMPCODE = String(req?.headers?.compcode).toUpperCase();
-  const Idcard = String(req?.headers?.idcard);
-  const doctrack = req?.body?.docid;
-
-  try {
-    let finalDocid = doctrack;
-
-    if (finalDocid) {
-      const existing = normalizePrismaOnDuty(await prisma_Connector.on_duty.findUnique({
-        where: { doc_id: finalDocid },
-      }));
-      if (!existing || existing.idCard !== Idcard) {
-        finalDocid = null;
-      }
-    }
-
-    if (!finalDocid) {
-      const reserved = await reserveDocid(COMPCODE, Idcard);
-      finalDocid = reserved.docId;
-    }
-
-    const result = normalizePrismaTracker(await prisma_Connector.trackers.upsert({
-      where: { user_id: Idcard },
-      create: { user_id: Idcard, is_live: true, comp_code: COMPCODE, doc_id: finalDocid },
-      update: { is_live: true, comp_code: COMPCODE, doc_id: finalDocid },
-    }));
-
-    return res.json({ status: 1, data: result });
-  } catch (err) {
-    logServiceError('OnDutyService:stTrack', err, req);
-    console.error('stTrack error:', err);
-    return res.json({ status: 0, message: 'Tracking startup failed' });
-  }
 }
 
 export async function requestOnduty(req, res) {
@@ -612,6 +531,14 @@ export async function requestOnduty(req, res) {
     if (!category || !create) {
       cleanupFile();
       return res.status(400).json({ status: 0, message: 'Category and create fields are required.' });
+    }
+
+    let docDate;
+    try {
+      docDate = parseIstDateTime(req.body?.docDate ?? req.body?.docdate ?? new Date());
+    } catch {
+      cleanupFile();
+      return res.status(400).json({ status: 0, message: 'OnDuty date must be a valid IST date or timestamp.' });
     }
 
     // Reject missing, stale, inaccurate or unresolved location before any DB write.
@@ -655,7 +582,7 @@ export async function requestOnduty(req, res) {
     // Never resolve location again or substitute coordinates from previous trips.
     // The validated fix overrides both payload naming conventions in the mapper.
     const prismaData = {
-      ...buildPrismaData(req.body, photoname, in_time),
+      ...buildPrismaData({ ...req.body, docDate }, photoname, in_time),
       ...location,
       outLocation: null,
       outAddress: null,
@@ -903,7 +830,7 @@ export async function addOnduty_master(req, res) {
       data: { ...toSnakeCaseFields(data), comp_code: COMPCODE },
     }));
     if (result?.id) {
-      return res.json({ status: 1, data: mapOndutyMaster(result) });
+      return res.json({ status: 1, data: serializeIstDateValues(mapOndutyMaster(result)) });
     } else {
       return res.json({ status: 0, data: null });
     }
@@ -933,9 +860,17 @@ export async function send_location(req, res) {
     const rawTime = data.timeStamp ?? data.timestamp;
     const isNumericTimestamp = typeof rawTime === 'number' || typeof rawTime === 'bigint' ||
       (typeof rawTime === 'string' && /^\d+$/.test(rawTime.trim()));
+    let parsedDateTime = null;
+    if (!isNumericTimestamp && typeof rawTime === 'string') {
+      try {
+        parsedDateTime = parseIstDateTime(rawTime);
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+      }
+    }
     const numericTime = isNumericTimestamp
       ? Number(rawTime)
-      : (typeof rawTime === 'string' ? Date.parse(rawTime) : NaN);
+      : (parsedDateTime ? parsedDateTime.getTime() : NaN);
     const timestampNum = Number.isSafeInteger(numericTime) && numericTime > 0 && numericTime < 100000000000
       ? numericTime * 1000
       : numericTime;
@@ -953,6 +888,7 @@ export async function send_location(req, res) {
       latitude: numLat,
       longitude: numLon,
       timeStamp: timeStampVal,
+      createdAt: new Date(),
       accuracy: data.accuracy != null && !isNaN(Number(data.accuracy)) ? Number(data.accuracy) : null,
       speed: data.speed != null && !isNaN(Number(data.speed)) ? Number(data.speed) : null,
       bearing: data.bearing != null && !isNaN(Number(data.bearing)) ? Number(data.bearing) : null,
@@ -977,20 +913,21 @@ export async function send_location(req, res) {
         locationName: result.address || resolvedAddress,
         isLive: true,
       };
+      const responseResult = serializeIstDateValues(safeResult);
 
       try {
         const io = getIO();
         if (io) {
-          io.emit('location_update', safeResult);
-          if (safeResult.userId) {
-            io.emit(`location_update:${safeResult.userId}`, safeResult);
+          io.emit('location_update', responseResult);
+          if (responseResult.userId) {
+            io.emit(`location_update:${responseResult.userId}`, responseResult);
           }
         }
       } catch (sockErr) {
         console.warn('[send_location] Socket broadcast warning:', sockErr?.message);
       }
 
-      return res.json({ status: 1, data: safeResult });
+      return res.json({ status: 1, data: responseResult });
     } else {
       return res.json({ status: 0, data: {} })
     }
@@ -1137,22 +1074,6 @@ export async function get_tracking_users(req, res) {
   }
 }
 
-export async function get_live_user(req, res) {
-  try {
-    const access = await getLocationAccess(req);
-    if (access.error) {
-      return res.status(access.statusCode).json({ status: 0, message: access.error });
-    }
-
-    const users = await getPermittedTrackingUsers(access);
-    return res.json({ status: 1, data: users.filter(user => user.isLive) });
-  } catch (error) {
-    logServiceError('OnDutyService:get_live_user', error, req);
-    console.error('get_live_user error:', error);
-    return res.status(500).json({ status: 0, message: 'Unable to load active trackers.' });
-  }
-}
-
 export async function get_live_location(req, res) {
   try {
     const access = await getLocationAccess(req);
@@ -1224,7 +1145,7 @@ export async function get_live_location(req, res) {
       }
     }
 
-    return res.json([{
+    return res.json(serializeIstDateValues([{
       id: locationSource.id,
       userId: locationSource.userId,
       compCode: locationSource.compCode,
@@ -1237,7 +1158,7 @@ export async function get_live_location(req, res) {
       createdAt: locationSource.createdAt,
       timestamp: timestampNum,
       timeStamp: timestampNum,
-    }]);
+    }]));
   } catch (error) {
     logServiceError('OnDutyService:get_live_location', error, req);
     console.error('get_live_location error:', error);
@@ -1316,9 +1237,7 @@ export async function requestReachedOut(req, res) {
 export async function get_reached(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
   const Idcard = String(req?.headers?.idcard);
-  const today = new Date();
-  const startOfDay = new Date(today.setHours(0, 0, 0, 0));
-  const endOfDay = new Date(today.setHours(23, 59, 59, 999));
+  const currentDay = getCurrentDayRange();
 
   try {
     const data = normalizePrismaTracker(await prisma_Connector?.trackers?.findUnique({
@@ -1335,7 +1254,7 @@ export async function get_reached(req, res) {
         in_out: "OUT",
         end_vehicle_km: null,
         create: 1,
-        created_at: { gte: startOfDay, lte: endOfDay }
+        created_at: currentDay,
       }
     }));
     if (result?.endVehicleKm) {
@@ -1366,22 +1285,14 @@ export async function get_history_location(req, res) {
       return res.status(400).json({ status: 0, message: 'Date must use YYYY-MM-DD format.' });
     }
 
-    const [year, month, day] = date ? date.split('-').map(Number) : [];
-    const selectedDate = date ? new Date(year, month - 1, day) : new Date();
-    if (
-      Number.isNaN(selectedDate.getTime()) ||
-      (date && (
-        selectedDate.getFullYear() !== year ||
-        selectedDate.getMonth() !== month - 1 ||
-        selectedDate.getDate() !== day
-      ))
-    ) {
+    const archiveDate = date || getCurrentIstDateString();
+    let startOfDay;
+    let endExclusive;
+    try {
+      ({ startOfDay, endExclusive } = getIstDateRange(archiveDate));
+    } catch {
       return res.status(400).json({ status: 0, message: 'The requested date is invalid.' });
     }
-    const startOfDay = new Date(selectedDate);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(selectedDate);
-    endOfDay.setHours(23, 59, 59, 999);
 
     if (requestedUserId && !access.allowedUserIds.includes(requestedUserId)) {
       return res.status(403).json({ status: 0, message: 'You cannot view this employee history.' });
@@ -1400,7 +1311,12 @@ export async function get_history_location(req, res) {
       take: 60,
     })).map(normalizePrismaOnDuty);
     const availableDates = Array.from(new Set(
-      tripDatesRows.map(r => (r.docDate || r.createdAt)?.toISOString()?.slice(0, 10)).filter(Boolean)
+      tripDatesRows
+        .map(row => {
+          const tripDate = row.docDate || row.createdAt;
+          return tripDate ? formatDateToOracle(tripDate)?.slice(0, 10) : null;
+        })
+        .filter(Boolean)
     ));
 
     const groupByDocId = dataArray => dataArray.reduce(
@@ -1415,34 +1331,114 @@ export async function get_history_location(req, res) {
           longitude: Number(item.longitude),
           address: item.address || item.location || null,
           locationName: item.address || item.location || null,
-          timestamp: item.timeStamp != null ? Number(item.timeStamp) : (item.timestamp != null ? Number(item.timestamp) : (item.createdAt ? new Date(item.createdAt).getTime() : null)),
-          timeStamp: item.timeStamp != null ? Number(item.timeStamp) : (item.timestamp != null ? Number(item.timestamp) : (item.createdAt ? new Date(item.createdAt).getTime() : null)),
+          timestamp: item.timeStamp != null ? Number(item.timeStamp) : (item.timestamp != null ? Number(item.timestamp) : (item.createdAt ? parseIstDateTime(item.createdAt).getTime() : null)),
+          timeStamp: item.timeStamp != null ? Number(item.timeStamp) : (item.timestamp != null ? Number(item.timestamp) : (item.createdAt ? parseIstDateTime(item.createdAt).getTime() : null)),
         });
         return acc;
       },
       { groupedData: {}, docIds: [] },
     );
 
-    const dbResults = (await prisma_Connector.location.findMany({
+    const nextArchiveDate = formatDateToOracle(endExclusive)?.slice(0, 10);
+    const archiveDates = [...new Set([archiveDate, nextArchiveDate].filter(Boolean))];
+    const archiveFiles = [];
+    try {
+      for (const fileDate of archiveDates) {
+        for (const [candidate, compressed] of [
+          [jsonFilePaths(fileDate), false],
+          [compressedFilePaths(fileDate), true],
+        ]) {
+          try {
+            await fsp.access(candidate, fs.constants.R_OK);
+            archiveFiles.push({ path: candidate, compressed });
+            break;
+          } catch (archiveError) {
+            if (archiveError.code !== 'ENOENT') throw archiveError;
+          }
+        }
+      }
+    } catch (readErr) {
+      logServiceError('OnDutyService:get_history_location', readErr, req);
+      console.error('Location archive lookup error:', readErr);
+      return res.status(500).json({
+        status: 0,
+        data: [],
+        meta: [],
+        message: 'Failed to locate location history.',
+      });
+    }
+
+    let archivedRecords = [];
+    for (const archiveFile of archiveFiles) {
+      let fileContent;
+      try {
+        const archiveBuffer = await fsp.readFile(archiveFile.path);
+        fileContent = archiveFile.compressed
+          ? Buffer.from(gunzipSync(archiveBuffer)).toString('utf8')
+          : archiveBuffer.toString('utf8');
+      } catch (readErr) {
+        logServiceError('OnDutyService:get_history_location', readErr, req);
+        console.error(`Location archive read error (${archiveFile.path}):`, readErr);
+        return res.status(500).json({
+          status: 0,
+          data: [],
+          meta: [],
+          availableDates,
+          message: 'Failed to read location history.',
+        });
+      }
+
+      if (fileContent.trim()) {
+        try {
+          const trimmed = fileContent.trim();
+          const jsonData = trimmed.startsWith('{')
+            ? JSON.parse(`[${trimmed.replace(/}\s*{/g, '},{')}]`)
+            : JSON.parse(trimmed);
+          archivedRecords.push(...(Array.isArray(jsonData) ? jsonData : [jsonData]));
+        } catch (parseErr) {
+          logServiceError('OnDutyService:get_history_location', parseErr, req);
+          console.error(`Location archive JSON parse error (${archiveFile.path}):`, parseErr);
+          return res.status(500).json({
+            status: 0,
+            data: [],
+            meta: [],
+            availableDates,
+            message: 'Failed to parse location history.',
+          });
+        }
+      }
+    }
+
+    const databaseRecords = await prisma_Connector.location.findMany({
       where: {
         comp_code: access.COMPCODE,
         user_id: { in: allowedIds },
         doc_id: { not: null },
-        created_at: { gte: startOfDay, lte: endOfDay },
+        created_at: { gte: startOfDay, lt: endExclusive },
       },
       orderBy: { created_at: 'asc' },
-    })).map(normalizePrismaLocation);
+    });
+    const historyFilter = {
+      allowedUserIds: allowedIds,
+      compCode: access.COMPCODE,
+      startOfDay,
+      endExclusive,
+    };
+    const archiveLocationRecords = mergeLocationHistoryRecords(archivedRecords, [], historyFilter);
+    const locationRecords = mergeLocationHistoryRecords(
+      archiveLocationRecords,
+      databaseRecords,
+      historyFilter,
+    );
+    const { groupedData, docIds } = groupByDocId(locationRecords);
 
-    const { groupedData, docIds } = groupByDocId(dbResults);
-
-    // Also retrieve onduty trips for this date to ensure start and end check-in/out route points are present
     const ondutyTrips = (await prisma_Connector.on_duty.findMany({
       where: {
         comp_code: access.COMPCODE,
         id_card: { in: allowedIds },
         OR: [
-          { doc_date: { gte: startOfDay, lte: endOfDay } },
-          { created_at: { gte: startOfDay, lte: endOfDay } },
+          { doc_date: { gte: startOfDay, lt: endExclusive } },
+          { created_at: { gte: startOfDay, lt: endExclusive } },
         ],
       },
       orderBy: { created_at: 'asc' },
@@ -1456,8 +1452,9 @@ export async function get_history_location(req, res) {
 
       const hasIn = validStoredCoordinatePair(trip.inLatitude, trip.inLongtiude);
       const hasOut = validStoredCoordinatePair(trip.outLatitude, trip.outLongtiude);
+      const tripTimestamp = parseIstDateTime(trip.docDate || trip.createdAt).getTime();
+      const checkoutTimestamp = parseIstDateTime(trip.createdAt).getTime();
 
-      // If no location points exist yet for this trip, add start and end points from onduty
       if (groupedData[docId].length === 0) {
         if (hasIn) {
           groupedData[docId].push({
@@ -1471,8 +1468,8 @@ export async function get_history_location(req, res) {
             address: trip.inAddress || trip.inLocation,
             locationName: trip.inAddress || trip.inLocation,
             createdAt: trip.docDate || trip.createdAt,
-            timestamp: new Date(trip.docDate || trip.createdAt).getTime(),
-            timeStamp: new Date(trip.docDate || trip.createdAt).getTime(),
+            timestamp: tripTimestamp,
+            timeStamp: tripTimestamp,
             kind: 'start',
             label: 'Start (Check-in)'
           });
@@ -1489,8 +1486,8 @@ export async function get_history_location(req, res) {
             address: trip.outAddress || trip.outLocation,
             locationName: trip.outAddress || trip.outLocation,
             createdAt: trip.createdAt,
-            timestamp: new Date(trip.createdAt).getTime(),
-            timeStamp: new Date(trip.createdAt).getTime(),
+            timestamp: checkoutTimestamp,
+            timeStamp: checkoutTimestamp,
             kind: 'end',
             label: 'End (Check-out)'
           });
@@ -1498,62 +1495,11 @@ export async function get_history_location(req, res) {
       }
     }
 
-    if (docIds.length > 0 && Object.keys(groupedData).length > 0) {
-      return res.json({
-        status: 1,
-        data: [groupedData],
-        meta: docIds,
-        availableDates,
-        source: 'db',
-      });
+    for (const docId of Object.keys(groupedData)) {
+      groupedData[docId] = sortHistoryPoints(groupedData[docId]);
     }
 
-    const archiveDate = date || selectedDate.toISOString().slice(0, 10);
-    const jsonpath = jsonFilePaths(archiveDate);
-    const compressdata = compressedFilePaths(archiveDate);
-    let fileContent = null;
-    try {
-      if (fs.existsSync(jsonpath)) {
-        fileContent = await fsp.readFile(jsonpath, 'utf8');
-      } else if (fs.existsSync(compressdata)) {
-        fileContent = Buffer.from(gunzipSync(await fsp.readFile(compressdata))).toString('utf8');
-      }
-    } catch (readErr) {
-      logServiceError('OnDutyService:get_history_location', readErr, req);
-      console.error('Location archive read error:', readErr);
-      return res.status(500).json({
-        status: 0,
-        data: [],
-        meta: [],
-        message: 'Failed to read location history.',
-      });
-    }
-
-    if (!fileContent?.trim()) {
-      return res.json({ status: 0, data: [], meta: [], availableDates, message: 'No data found for this date.' });
-    }
-
-    let jsonData;
-    try {
-      const trimmed = fileContent.trim();
-      jsonData = trimmed.startsWith('{')
-        ? JSON.parse(`[${trimmed.replace(/}\s*{/g, '},{')}]`)
-        : JSON.parse(trimmed);
-    } catch (parseErr) {
-      logServiceError('OnDutyService:get_history_location', parseErr, req);
-      console.error('Location archive JSON parse error:', parseErr);
-      return res.status(500).json({
-        status: 0,
-        data: [],
-        meta: [],
-        availableDates,
-        message: 'Failed to parse location history.',
-      });
-    }
-
-    const dataArray = Array.isArray(jsonData) ? jsonData : [jsonData];
-    const filtered = dataArray.filter(item => allowedIds.includes(String(item?.userId || '')));
-    if (!filtered.length) {
+    if (!Object.values(groupedData).some(points => points.length > 0)) {
       return res.json({
         status: 0,
         data: [],
@@ -1563,13 +1509,12 @@ export async function get_history_location(req, res) {
       });
     }
 
-    const { groupedData: fileGrouped, docIds: fileDocIds } = groupByDocId(filtered);
     return res.json({
       status: 1,
-      data: [fileGrouped],
-      meta: fileDocIds.filter(Boolean),
+      data: [serializeIstDateValues(groupedData)],
+      meta: docIds.filter(Boolean),
       availableDates,
-      source: 'file',
+      source: archiveLocationRecords.length > 0 ? 'file' : 'db',
     });
   } catch (err) {
     logServiceError('OnDutyService:get_history_location', err, req);
@@ -1868,7 +1813,7 @@ export async function get_all_Onduty_reason(req, res) {
     const result = (await prisma_Connector.on_duty_master.findMany({
       where: { comp_code: COMPCODE },
     })).map(normalizePrismaOnDutyMaster);
-    res.json({ status: 1, data: mapOndutyMasterList(result) });
+    res.json({ status: 1, data: serializeIstDateValues(mapOndutyMasterList(result)) });
   }
   catch (err) {
     logServiceError('OnDutyService:get_all_Onduty_reason', err, req);
@@ -1905,17 +1850,14 @@ export const getOndutyEdit = get__Onduty_edit;
 export const getOndutyDocId = getDocId;
 export const getVehicles = get__Vechile;
 export const getVehicleKm = get__vechilekm;
-export const addVehicleKm = Add__vechilekm;
 export const getAllOndutyReasons = get_all_Onduty_reason;
 export const getHistoryLocation = get_history_location;
 export const getLiveLocation = get_live_location;
-export const getLiveUser = get_live_user;
 export const getTrackingUsers = get_tracking_users;
 export const getReachedTrips = get_reached;
 export const getUploadedImage = get_Uploaded_IMAG;
 export const approveOndutyRequest = requestonduty_Approval;
 export const saveLocationTracking = send_location;
-export const startLocationTracking = stTrack;
 
 
 

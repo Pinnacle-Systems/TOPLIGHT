@@ -5,6 +5,10 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import moment from 'moment';
 import { useAppTheme } from '../../theme';
+import {
+    formatDateOnly,
+    getCurrentIstDatePickerValue,
+} from '../../utils/istDateUtils';
 
 /**
  * Searchable employee dropdown paired with a native date filter picker.
@@ -89,7 +93,9 @@ export default function EmployeeDateFilterRow({
                             style={[styles.datePickerText, selectedDate && styles.datePickerTextActive]}
                             numberOfLines={1}
                         >
-                            {selectedDate ? moment(selectedDate).format('DD MMM YYYY') : datePlaceholder}
+                            {selectedDate
+                                ? moment(formatDateOnly(selectedDate), 'YYYY-MM-DD', true).format('DD MMM YYYY')
+                                : datePlaceholder}
                         </Text>
                         {selectedDate ? (
                             <TouchableOpacity
@@ -110,9 +116,10 @@ export default function EmployeeDateFilterRow({
 
             {showDatePicker && (
                 <DateTimePicker
-                    value={selectedDate || new Date()}
+                    value={selectedDate || getCurrentIstDatePickerValue()}
                     mode="date"
                     display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    timeZoneName="Asia/Kolkata"
                     onChange={(event, date) => {
                         setShowDatePicker(false);
                         if (event?.type === 'set' && date) {

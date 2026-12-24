@@ -1,4 +1,4 @@
-import HomeScreen from '../screens/dashboard/HomeScreen';
+import HomeScreen from '../screens/home/HomeScreen';
 import UserAndRoles from '../screens/users/user_and_roles';
 import OndutyScreen from '../screens/onduty/OndutyScreen';
 import SettingsScreen from '../screens/settings/SettingsScreen';
@@ -9,24 +9,16 @@ import RoleMasterScreen from '../screens/masters/RoleMasterScreen';
 import AttendanceScreen from '../screens/attendance/AttendanceScreen';
 import AttendanceApprovalScreen from '../screens/attendance/AttendanceApprovalScreen';
 import OndutyApprovalScreen from '../screens/onduty/approval/OndutyApprovalScreen';
-import LeaveEntryScreen from '../screens/leave/LeaveEntryScreen';
-import LeaveApprovalScreen from '../screens/leave/LeaveApprovalScreen';
-import PermissionEntryScreen from '../screens/permission/PermissionEntryScreen';
-import PermissionApprovalScreen from '../screens/permission/PermissionApprovalScreen';
 import UserInfoScreen from '../screens/users/UserInfoScreen';
 import UserLogsScreen from '../screens/users/UserLogsScreen';
 import LocationTrackingScreen from '../screens/location/LocationTrackingScreen';
 import PageMaster_leave from '../screens/reports/page/PageMasterleave';
-import LeaveReport from '../screens/reports/Leave/LeaveReport';
-import PermissionReport from '../screens/reports/Permissions/PermissionReport';
 import OndutyReport from '../screens/reports/onduty/OndutyReport';
-// import AttendanceReport from '../screens/reports/dailyAttendanceReport';
 import AttendanceReport from '../screens/reports/attendance/AttendanceReport';
 
 //Leave and permission Report Command out for feature purpose
 export const APP_ROUTES = [
     { key: 'HOME', name: 'HOME', component: HomeScreen, isDefault: true },
-    { key: 'DashBoard', name: 'DashBoard', component: require('../screens/dashboard/indexDashBoard').default, isDefault: true },
     { key: 'USERANDROLES', name: 'USERANDROLES', component: UserAndRoles, isDefault: true },
     { key: 'onduty', name: 'onduty', component: OndutyScreen, isDefault: false },
     { key: 'onduty_approval', name: 'onduty_approval', component: OndutyApprovalScreen, isDefault: true },
