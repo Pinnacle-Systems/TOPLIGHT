@@ -1,10 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCurrentIstDateString, getIstDateRange } from './istDateRange.js';
+import {
+  getCurrentIstDateRange,
+  getCurrentIstDateString,
+  getIstDateRange,
+} from './istDateRange.js';
 
 test('getCurrentIstDateString changes date at the IST midnight boundary', () => {
   assert.equal(getCurrentIstDateString(new Date('2026-12-24T18:29:59.999Z')), '2026-12-24');
   assert.equal(getCurrentIstDateString(new Date('2026-12-24T18:30:00.000Z')), '2026-12-25');
+});
+
+test('getCurrentIstDateRange keeps the date and bounds aligned across IST midnight', () => {
+  const beforeMidnight = getCurrentIstDateRange(new Date('2026-12-24T18:29:59.999Z'));
+  const afterMidnight = getCurrentIstDateRange(new Date('2026-12-24T18:30:00.000Z'));
+
+  assert.equal(beforeMidnight.date, '2026-12-24');
+  assert.equal(beforeMidnight.endExclusive.toISOString(), '2026-12-24T18:30:00.000Z');
+  assert.equal(afterMidnight.date, '2026-12-25');
+  assert.equal(afterMidnight.startOfDay.toISOString(), '2026-12-24T18:30:00.000Z');
 });
 
 test('getIstDateRange returns exclusive instant bounds for one IST calendar day', () => {

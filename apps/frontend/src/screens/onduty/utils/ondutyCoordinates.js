@@ -21,6 +21,11 @@ export function hasValidOndutyCoordinates(latitude, longitude) {
         parsedLongitude <= 180;
 }
 
+export function hasValidOndutyOutCoordinates(latitude, longitude) {
+    return hasValidOndutyCoordinates(latitude, longitude) &&
+        !(Number(latitude) === 0 && Number(longitude) === 0);
+}
+
 export function isFreshOndutyLocationUpdate(location, now = Date.now()) {
     if (!hasValidOndutyCoordinates(location?.latitude, location?.longitude)) return false;
     const rawAccuracy = location?.accuracy;

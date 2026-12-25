@@ -84,3 +84,39 @@ export function sortHistoryPoints(points) {
 
   return [...points].sort((left, right) => timestamp(left) - timestamp(right));
 }
+
+function punchLocationLabel(address, location, latitude, longitude) {
+  const text = [address, location].find(value => typeof value === 'string' && value.trim());
+  if (text) return text.trim();
+  if (!validStoredCoordinatePair(latitude, longitude)) return null;
+  return `Near ${Number(latitude).toFixed(4)}, ${Number(longitude).toFixed(4)}`;
+}
+
+export function buildOnDutyPunchLocations(trips) {
+  return Object.fromEntries(
+    trips
+      .filter(trip => trip.docId)
+      .map(trip => {
+        const outTime = String(trip.outTime ?? '').trim().toLowerCase();
+        return [
+          String(trip.docId),
+          {
+            checkInLocation: punchLocationLabel(
+              trip.inAddress,
+              trip.inLocation,
+              trip.inLatitude,
+              trip.inLongtiude,
+            ),
+            checkOutLocation: punchLocationLabel(
+              trip.outAddress,
+              trip.outLocation,
+              trip.outLatitude,
+              trip.outLongtiude,
+            ),
+            isCheckedOut: String(trip.inOut || '').toUpperCase() === 'OUT' ||
+              (outTime !== '' && outTime !== 'null' && outTime !== 'undefined'),
+          },
+        ];
+      }),
+  );
+}

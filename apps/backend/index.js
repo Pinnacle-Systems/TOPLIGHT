@@ -9,6 +9,8 @@ import { scheduleLocationArchiveCron } from './src/jobs/locationArchiveCron.js';
 import { logServiceError } from './src/utils/logger.js';
 import { startOndutyOracleSyncWorker } from './src/services/ondutyOracleSync.js';
 
+process.env.TZ = 'Asia/Kolkata';
+
 // ── 0. Process-Level Global Error Catch ──────────────────────────────────────
 process.on('unhandledRejection', (reason) => {
   logServiceError('Process:UnhandledRejection', reason instanceof Error ? reason : new Error(String(reason)));

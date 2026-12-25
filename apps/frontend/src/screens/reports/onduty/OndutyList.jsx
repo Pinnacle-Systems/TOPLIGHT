@@ -150,8 +150,14 @@ const OndutyList = ({ navigation }) => {
   // Redux data
   const UserSelect = useSelector((state) => state?.UserDetails);
   const reportUserId = UserSelect?.IDCARD || UserSelect?.UserId;
+  const reportDate = filterDate || (My_Summary ? current_Date : null);
+  const reportDateParam = reportDate ? formatDateOnly(reportDate) : undefined;
+  const reportParams = useMemo(() => ({
+    ...(My_onduty ? { id: reportUserId } : { hod: reportUserId }),
+    ...(reportDateParam ? { date: reportDateParam } : {}),
+  }), [My_onduty, reportUserId, reportDateParam]);
   const { data, error: requestsError, isLoading, isFetching } = useGetHod_showable_dataQuery({
-    params: My_onduty ? { id: reportUserId } : { hod: reportUserId }
+    params: reportParams,
   });
   useRecordNewRelicQueryError('OndutyList.useGetHod_showable_dataQuery', requestsError);
 
@@ -195,7 +201,13 @@ const OndutyList = ({ navigation }) => {
 
   // Clean up selected employees if no longer present in available employees
   useEffect(() => {
-    if (Array.isArray(Idcard_filter) && Idcard_filter.length > 0 && availableEmployees.data?.length > 0) {
+    if (
+      !reportDateParam &&
+      !isFetching &&
+      Array.isArray(Idcard_filter) &&
+      Idcard_filter.length > 0 &&
+      availableEmployees.data?.length > 0
+    ) {
       const validSet = new Set(availableEmployees.data.map(opt => opt.value));
       const remaining = Idcard_filter.filter(v => {
         const val = typeof v === 'object' && v !== null ? (v.value || v.id) : v;
@@ -205,7 +217,7 @@ const OndutyList = ({ navigation }) => {
         setIdCard_Idcard(remaining);
       }
     }
-  }, [availableEmployees]);
+  }, [availableEmployees, Idcard_filter, isFetching, reportDateParam]);
 
   // Filter functions
   const clearFilters = () => {

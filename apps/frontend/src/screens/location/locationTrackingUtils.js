@@ -4,13 +4,28 @@ export const LIVE_LOCATION_STALE_MS = 5 * 60 * 1000;
 
 export const hasActiveOnDutySession = employee => employee?.isLive === true;
 
-export const isValidLocationPoint = point =>
-    Number.isFinite(Number(point?.latitude)) &&
-    Number.isFinite(Number(point?.longitude)) &&
-    Math.abs(Number(point.latitude)) <= 90 &&
-    Math.abs(Number(point.longitude)) <= 180 &&
-    Number(point.latitude) !== 0 &&
-    Number(point.longitude) !== 0;
+function parseCoordinate(value) {
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (!trimmed || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed)) {
+            return null;
+        }
+        value = Number(trimmed);
+    }
+
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export const isValidLocationPoint = point => {
+    const latitude = parseCoordinate(point?.latitude);
+    const longitude = parseCoordinate(point?.longitude);
+
+    return latitude !== null &&
+        longitude !== null &&
+        Math.abs(latitude) <= 90 &&
+        Math.abs(longitude) <= 180 &&
+        !(latitude === 0 && longitude === 0);
+};
 
 export const getLocationCaptureTimestamp = point => {
     const raw =

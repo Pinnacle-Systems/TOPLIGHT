@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildOnDutyPunchLocations,
   mergeLocationHistoryRecords,
   sortHistoryPoints,
 } from './locationHistoryUtils.js';
@@ -142,4 +143,38 @@ test('sortHistoryPoints interprets timezone-less timestamp strings as IST', () =
   ];
 
   assert.deepEqual(sortHistoryPoints(points), [points[1], points[0]]);
+});
+
+test('buildOnDutyPunchLocations exposes check-in and check-out locations separately', () => {
+  assert.deepEqual(buildOnDutyPunchLocations([{
+    docId: 'TRIP1',
+    inAddress: 'Check-in address',
+    inLocation: 'Check-in label',
+    outAddress: 'Check-out address',
+    outLocation: 'Check-out label',
+    inOut: 'OUT',
+    outTime: '15:25:00',
+  }]), {
+    TRIP1: {
+      checkInLocation: 'Check-in address',
+      checkOutLocation: 'Check-out address',
+      isCheckedOut: true,
+    },
+  });
+});
+
+test('buildOnDutyPunchLocations falls back to coordinates when an address is absent', () => {
+  assert.deepEqual(buildOnDutyPunchLocations([{
+    docId: 'TRIP2',
+    inLatitude: 11.0168,
+    inLongtiude: 76.9558,
+    outLatitude: 0,
+    outLongtiude: 77,
+  }]), {
+    TRIP2: {
+      checkInLocation: 'Near 11.0168, 76.9558',
+      checkOutLocation: 'Near 0.0000, 77.0000',
+      isCheckedOut: false,
+    },
+  });
 });

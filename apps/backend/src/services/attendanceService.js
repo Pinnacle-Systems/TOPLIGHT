@@ -1,6 +1,6 @@
 import { getConnection } from "../constants/dbConnection.js";
 import formatDateToOracle from "../utils/oracleDateFormat.js";
-import { getCurrentIstDateString } from "../utils/istDateRange.js";
+import { getCurrentIstDateRange } from "../utils/istDateRange.js";
 import { formatIstDateTime, serializeIstDateValues } from "../utils/istDateTime.js";
 import { generateUniqueId_Number } from "../utils/idGenerator.js";
 import { prisma_Connector } from "../config/prismaConfig.js";
@@ -84,7 +84,7 @@ async function getLastPunchToday(connection, COMPCODE, Idcard , level , self ) {
    if(level === "admin" && self ) {
   Idcard =  digitValidator(Idcard , 11) ?  digitSlicer(Idcard) : 0
    }
-  const currentIstDate = getCurrentIstDateString();
+  const currentIstDate = getCurrentIstDateRange().date;
 
   const result = await connection.execute(
     `SELECT INOUT, ATTTIME, UNQID
@@ -445,7 +445,7 @@ export async function punchOut(req, res) {
 export async function getAttendanceStatus(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
   var Idcard = String(req?.headers?.idcard);
-  const currentIstDate = getCurrentIstDateString();
+  const currentIstDate = getCurrentIstDateRange().date;
   const level = req?.query.level 
   const self  = req?.query?.self
 

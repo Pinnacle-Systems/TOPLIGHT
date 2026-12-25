@@ -365,7 +365,7 @@ export default function LocationTrackingScreen() {
 
     const historyDate = formatDateOnly(date);
     const {
-        data: historyResponse,
+        currentData: historyResponse,
         error: historyQueryError,
         isLoading: historyLoading,
         isFetching: historyFetching,
@@ -376,6 +376,7 @@ export default function LocationTrackingScreen() {
         { skip: mode !== 'history' || !selectedUserId },
     );
     useRecordNewRelicQueryError('LocationTrackingScreen.useGet_history_locationQuery', historyQueryError);
+    const historyWaitingForCurrentQuery = historyLoading || (historyFetching && !historyResponse);
 
     const availableDates = useMemo(
         () => historyResponse?.availableDates || [],
@@ -395,16 +396,21 @@ export default function LocationTrackingScreen() {
         );
         const firstPoint = sortedPoints[0];
         const lastPoint = sortedPoints[sortedPoints.length - 1];
+        const punchLocations = historyResponse?.punchLocations?.[docId] || {};
+        const startLocation = pointLocation(firstPoint);
+        const endLocation = pointLocation(lastPoint);
         return {
             docId,
             index,
             points: sortedPoints,
             firstPoint,
             lastPoint,
-            startLocation: pointLocation(firstPoint),
-            endLocation: pointLocation(lastPoint),
+            startLocation,
+            endLocation,
+            checkInLocation: punchLocations.checkInLocation || startLocation,
+            checkOutLocation: punchLocations.checkOutLocation || endLocation,
         };
-    }), [trips]);
+    }), [historyResponse?.punchLocations, trips]);
 
     const handleRefresh = useCallback(() => {
         try {
@@ -909,7 +915,7 @@ export default function LocationTrackingScreen() {
                             </View>
                         </View>
 
-                        {historyLoading ? (
+                        {historyWaitingForCurrentQuery ? (
                             <View style={styles.historyState}>
                                 <ActivityIndicator size="large" color={theme.colors.brand} />
                                 <Text style={styles.placeholderText}>Loading history…</Text>
@@ -935,7 +941,6 @@ export default function LocationTrackingScreen() {
                                     const firstTime = pointTimestamp(card.firstPoint);
                                     const lastTime = pointTimestamp(card.lastPoint);
                                     const hasDifferentEnd = card.points.length > 1 && lastTime && lastTime !== firstTime;
-                                    const sameLocation = card.startLocation && card.startLocation === card.endLocation;
                                     const shortDoc = card.docId?.includes('/') ? card.docId.split('/').pop() : card.docId;
 
                                     return (
@@ -961,40 +966,34 @@ export default function LocationTrackingScreen() {
                                                 </Text>
                                             </View>
 
-                                            {sameLocation ? (
+                                            <>
                                                 <View style={styles.historyLocationRow}>
                                                     <View style={[styles.historyLocationDot, styles.historyLocationDotStart]} />
                                                     <View style={styles.historyLocationCopy}>
-                                                        <Text style={styles.historyLocationLabel}>Recorded location</Text>
-                                                        <Text style={styles.historyLocationValue}>{card.startLocation}</Text>
+                                                        <Text style={styles.historyLocationLabel}>IN location</Text>
+                                                        <Text style={styles.historyLocationValue}>
+                                                            {card.checkInLocation || 'Location unavailable'}
+                                                        </Text>
                                                     </View>
                                                 </View>
-                                            ) : (
-                                                <>
-                                                    <View style={styles.historyLocationRow}>
-                                                        <View style={[styles.historyLocationDot, styles.historyLocationDotStart]} />
-                                                        <View style={styles.historyLocationCopy}>
-                                                            <Text style={styles.historyLocationLabel}>Start</Text>
-                                                            <Text style={styles.historyLocationValue}>{card.startLocation || 'Location unavailable'}</Text>
-                                                        </View>
+                                                <View style={styles.historyLocationConnector} />
+                                                <View style={styles.historyLocationRow}>
+                                                    <View style={[styles.historyLocationDot, styles.historyLocationDotEnd]} />
+                                                    <View style={styles.historyLocationCopy}>
+                                                        <Text style={styles.historyLocationLabel}>OUT location</Text>
+                                                        <Text style={styles.historyLocationValue}>
+                                                            {card.checkOutLocation || 'Location unavailable'}
+                                                        </Text>
                                                     </View>
-                                                    <View style={styles.historyLocationConnector} />
-                                                    <View style={styles.historyLocationRow}>
-                                                        <View style={[styles.historyLocationDot, styles.historyLocationDotEnd]} />
-                                                        <View style={styles.historyLocationCopy}>
-                                                            <Text style={styles.historyLocationLabel}>Latest recorded</Text>
-                                                            <Text style={styles.historyLocationValue}>{card.endLocation || 'Location unavailable'}</Text>
-                                                        </View>
-                                                    </View>
-                                                </>
-                                            )}
+                                                </View>
+                                            </>
                                         </View>
                                     );
                                 })}
                             </View>
                         )}
 
-                        {historyFetching && !historyLoading && (
+                        {historyFetching && !historyWaitingForCurrentQuery && (
                             <View style={styles.historyRefreshing}>
                                 <ActivityIndicator size="small" color={theme.colors.brand} />
                                 <Text style={styles.historyRefreshingText}>Refreshing…</Text>

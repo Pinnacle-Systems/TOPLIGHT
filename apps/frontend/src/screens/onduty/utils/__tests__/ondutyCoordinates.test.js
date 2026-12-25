@@ -1,5 +1,6 @@
 import {
     hasValidOndutyCoordinates,
+    hasValidOndutyOutCoordinates,
     isFreshOndutyLocationUpdate,
 } from '../ondutyCoordinates';
 
@@ -48,5 +49,39 @@ describe('hasValidOndutyCoordinates', () => {
         [{ latitude: 1, longitude: 1, accuracy: 5, timestamp: 110001 }, 100000],
     ])('does not treat invalid or stale fixes as recovery: %j', (location, now) => {
         expect(isFreshOndutyLocationUpdate(location, now)).toBe(false);
+    });
+});
+
+describe('hasValidOndutyOutCoordinates', () => {
+    it.each([
+        [0, 0],
+        [91, 76],
+        [11, 181],
+        [null, 1],
+        [1, null],
+        [undefined, 1],
+        [1, undefined],
+        ['', 1],
+        [1, ''],
+        ['   ', 1],
+        ['north', 1],
+        ['NaN', 1],
+        [1, 'NaN'],
+        [NaN, 1],
+        [1, NaN],
+        [Infinity, 1],
+        [1, Infinity],
+        [1, -Infinity],
+    ])('rejects invalid OUT coordinates %s, %s', (latitude, longitude) => {
+        expect(hasValidOndutyOutCoordinates(latitude, longitude)).toBe(false);
+    });
+
+    it.each([
+        [0, 77],
+        [11.0168, 76.9558],
+        [-90, 180],
+        [90, -180],
+    ])('accepts valid OUT coordinates %s, %s', (latitude, longitude) => {
+        expect(hasValidOndutyOutCoordinates(latitude, longitude)).toBe(true);
     });
 });

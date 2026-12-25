@@ -16,15 +16,30 @@ export const ONDUTY_LOCATION_POLICY = Object.freeze({
 export const PERMISSION_ERROR = 'Could not fetch location. Please provide permission to access location.';
 export const LOCATION_ERROR = 'Could not fetch location. Onduty is not saved.';
 const native = NativeModules.LocationTracker;
+const COORDINATE_FALLBACK = /^near\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))$/i;
+const COORDINATE_ROUNDING_TOLERANCE = 0.000051;
 
 export function locationFailure(kind = 'location') {
     return Object.assign(new Error(kind === 'permission' || kind === 'blocked' ? PERMISSION_ERROR : LOCATION_ERROR), { kind });
 }
 
-export function validAddress(value) {
-    return typeof value === 'string' && value.trim().length > 0 &&
-        !/^(unknown(?: location)?|location unavailable|location disabled|location permission not granted|location retrieved on submission|gps coordinates ready|captured via mobile|null|undefined|n\/a)$/i.test(value.trim()) &&
-        !/^near\s+[-+]?\d+(?:\.\d+)?\s*,\s*[-+]?\d+(?:\.\d+)?$/i.test(value.trim());
+export function validAddress(value, fix) {
+    if (typeof value !== 'string' || !value.trim() ||
+        /^(unknown(?: location)?|location unavailable|location disabled|location permission not granted|location retrieved on submission|gps coordinates ready|captured via mobile|null|undefined|n\/a)$/i.test(value.trim())) {
+        return false;
+    }
+
+    const address = value.trim();
+    const coordinateMatch = COORDINATE_FALLBACK.exec(address);
+    if (!coordinateMatch) return /[\p{L}]/u.test(address);
+    if (!fix || !Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude)) return false;
+
+    return Math.abs(Number(coordinateMatch[1]) - fix.latitude) <= COORDINATE_ROUNDING_TOLERANCE &&
+        Math.abs(Number(coordinateMatch[2]) - fix.longitude) <= COORDINATE_ROUNDING_TOLERANCE;
+}
+
+function coordinateFallbackAddress(fix) {
+    return `Near ${fix.latitude.toFixed(4)}, ${fix.longitude.toFixed(4)}`;
 }
 
 export function validateOndutyFix(fix, now = Date.now(), allowZeroCoordinates = false) {
@@ -148,10 +163,16 @@ export async function fetchFreshOndutyLocation({ signal, onStage, allowZeroCoord
     ensureActive(signal);
     if (!validateOndutyFix(fix, Date.now(), allowZeroCoordinates)) throw locationFailure();
     onStage('Resolving address...');
-    const address = await bounded(native.getAddressFromCoords(fix.latitude, fix.longitude),
-        ONDUTY_LOCATION_POLICY.geocodeTimeoutMs, signal);
+    let address;
+    try {
+        address = await bounded(native.getAddressFromCoords(fix.latitude, fix.longitude),
+            ONDUTY_LOCATION_POLICY.geocodeTimeoutMs, signal);
+    } catch {
+        ensureActive(signal);
+    }
     ensureActive(signal);
-    if (!validAddress(address) || !validateOndutyFix(fix, Date.now(), allowZeroCoordinates)) throw locationFailure();
+    if (!validAddress(address, fix)) address = coordinateFallbackAddress(fix);
+    if (!validateOndutyFix(fix, Date.now(), allowZeroCoordinates)) throw locationFailure();
     const latestPermission = await checkForegroundLocationPermission();
     ensureActive(signal);
     if (!latestPermission.precise) throw locationFailure('permission');

@@ -7,11 +7,25 @@ import {
 } from '../locationTrackingUtils';
 
 describe('locationTrackingUtils', () => {
-    test('rejects missing, zero, and out-of-range coordinates', () => {
+    test('rejects missing, (0, 0), and out-of-range coordinates', () => {
         expect(isValidLocationPoint(null)).toBe(false);
         expect(isValidLocationPoint({ latitude: 0, longitude: 0 })).toBe(false);
         expect(isValidLocationPoint({ latitude: 91, longitude: 77 })).toBe(false);
         expect(isValidLocationPoint({ latitude: 12.9716, longitude: 77.5946 })).toBe(true);
+    });
+
+    test('accepts a zero in either coordinate when the pair is not (0, 0)', () => {
+        expect(isValidLocationPoint({ latitude: 0, longitude: 77 })).toBe(true);
+        expect(isValidLocationPoint({ latitude: 12, longitude: 0 })).toBe(true);
+    });
+
+    test('rejects empty, non-numeric, NaN, and infinite coordinates', () => {
+        expect(isValidLocationPoint({ latitude: null, longitude: 77 })).toBe(false);
+        expect(isValidLocationPoint({ latitude: 12, longitude: undefined })).toBe(false);
+        expect(isValidLocationPoint({ latitude: '', longitude: 77 })).toBe(false);
+        expect(isValidLocationPoint({ latitude: 'north', longitude: 77 })).toBe(false);
+        expect(isValidLocationPoint({ latitude: NaN, longitude: 77 })).toBe(false);
+        expect(isValidLocationPoint({ latitude: 12, longitude: Infinity })).toBe(false);
     });
 
     test('normalizes seconds and milliseconds capture timestamps', () => {

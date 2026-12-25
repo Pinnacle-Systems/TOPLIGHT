@@ -32,6 +32,16 @@ export function validLocationAddress(value) {
   return !/^near\s+[-+]?\d+(?:\.\d+)?\s*,\s*[-+]?\d+(?:\.\d+)?$/i.test(address);
 }
 
+function matchesCoordinateFallback(value, latitude, longitude) {
+  if (typeof value !== 'string') return false;
+  const match = /^near\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))$/i.exec(value.trim());
+  if (!match) return false;
+
+  const roundingTolerance = 0.000051;
+  return Math.abs(Number(match[1]) - latitude) <= roundingTolerance &&
+    Math.abs(Number(match[2]) - longitude) <= roundingTolerance;
+}
+
 // The old API uses snake_case; canonicalize accepted aliases before persistence.
 // When both aliases exist and conflict, reject the request rather than choosing
 // an unchecked value that buildPrismaData may prioritize.
@@ -40,12 +50,6 @@ function readNumberAlias(primary, alternate) {
   const first = finiteNumber(primary);
   if (alternate != null && (first === null || first !== finiteNumber(alternate))) return null;
   return first;
-}
-
-function validOutCoordinatePair(latitude, longitude) {
-  return Number.isFinite(latitude) && Number.isFinite(longitude) &&
-    latitude >= -90 && latitude <= 90 &&
-    longitude >= -180 && longitude <= 180;
 }
 
 export function validateOndutyInLocation(body, now = Date.now()) {
@@ -62,7 +66,7 @@ export function validateOndutyInLocation(body, now = Date.now()) {
       timestamp === null || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
       timestamp > now + ONDUTY_LOCATION_POLICY.maxFutureClockSkewMs ||
       now - timestamp > ONDUTY_LOCATION_POLICY.maxUploadFixAgeMs ||
-      !validLocationAddress(address)) return null;
+      (!validLocationAddress(address) && !matchesCoordinateFallback(address, latitude, longitude))) return null;
 
   const fullAddress = address.trim();
   // All supplied address aliases must agree with the resolved address.
@@ -80,12 +84,18 @@ export function validateOndutyInLocation(body, now = Date.now()) {
   };
 }
 
-export function validateOndutyOutLocation(body) {
+export function validateOndutyOutLocation(body, now = Date.now()) {
   if (!body || typeof body !== 'object') return null;
 
   const latitude = readNumberAlias(body.out_latitude, body.outLatitude);
   const longitude = readNumberAlias(body.out_longtiude, body.outLongtiude);
-  if (!validOutCoordinatePair(latitude, longitude)) return null;
+  const accuracy = finiteNumber(body.location_accuracy);
+  const timestamp = finiteNumber(body.location_timestamp);
+  if (!validCoordinatePair(latitude, longitude) ||
+      accuracy === null || accuracy < 0 || accuracy > ONDUTY_LOCATION_POLICY.maxAccuracyMetres ||
+      timestamp === null || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
+      timestamp > now + ONDUTY_LOCATION_POLICY.maxFutureClockSkewMs ||
+      now - timestamp > ONDUTY_LOCATION_POLICY.maxUploadFixAgeMs) return null;
 
   const address = [body.out_address, body.outAddress, body.out_location, body.outLocation]
     .find(validLocationAddress);

@@ -5,7 +5,7 @@ import nodeCron from 'node-cron';
 import { gzipSync, gunzipSync } from 'fflate';
 import { PrismaClient } from '../generated/prisma/index.js';
 import FileHandlerAndWrite from '../utils/fileHandler.js';
-import { getCurrentIstDateString, getIstDateRange } from '../utils/istDateRange.js';
+import { getCurrentIstDateRange } from '../utils/istDateRange.js';
 
 const ARCHIVE_LOCK_NAME = 'toplight-location-archive';
 let archiveRunInProgress = false;
@@ -182,8 +182,7 @@ export function scheduleLocationArchiveCron() {
     try {
       prisma = new PrismaClient();
       const today = new Date();
-      const currentDate = getCurrentIstDateString(today);
-      const { startOfDay, endExclusive } = getIstDateRange(currentDate);
+      const { date: currentDate, startOfDay, endExclusive } = getCurrentIstDateRange(today);
 
       console.log(`[Cron:LocationArchive] Starting nightly archive for ${currentDate}...`);
       await FileHandlerAndWrite((dirPath) => archiveAndPurgeLocations(prisma, {

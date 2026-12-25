@@ -21,7 +21,6 @@ const appTabs = [
     { key: "m_permission", name: "m_permission", list: true, default: false, list_name: "Permission Master" },
     // { key: "lentry", name: "lentry", list: true, default: false, list_name: "Leave Entry" },
  //   { key: "l_available", name: "l_available", list: true, default: false, list_name: "Leave Available" },
-  //  { key: "change_Password", name: "change_Password", list: true, default: false, list_name: "Allow Password Change" },
   { key: "SPLASH", name: "SPLASH", list: false, default: true, list_name: "Splash" },
   //   { key: "page_master", name: "page_master", list: true, default: false, list_name: "Role Master" },
   { key: "onduty_master", name: "onduty_master", list: true, default: false, list_name: "Onduty Master" },

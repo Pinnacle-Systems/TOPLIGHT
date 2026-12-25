@@ -20,7 +20,7 @@ import {
 import { logServiceError } from "../utils/logger.js";
 import { mapOracleRows } from "../utils/oracleRows.js";
 import {
-  getCurrentIstDateString,
+  getCurrentIstDateRange,
   getIstDateRange,
 } from "../utils/istDateRange.js";
 import {
@@ -28,6 +28,7 @@ import {
   serializeIstDateValues,
 } from "../utils/istDateTime.js";
 import {
+  buildOnDutyPunchLocations,
   mergeLocationHistoryRecords,
   sortHistoryPoints,
 } from "../utils/locationHistoryUtils.js";
@@ -61,18 +62,22 @@ function mapOnduty(row) {
 }
 
 function getCurrentDayRange(now = new Date()) {
-  const { startOfDay, endExclusive } = getIstDateRange(getCurrentIstDateString(now));
+  const { startOfDay, endExclusive } = getCurrentIstDateRange(now);
   return { gte: startOfDay, lt: endExclusive };
 }
 
-function getCurrentOndutyDateWhere(now = new Date()) {
-  const currentDay = getCurrentDayRange(now);
+export function buildOnDutyDateWhere(dateRange) {
+  const range = { gte: dateRange.gte, lt: dateRange.lt };
   return {
     OR: [
-      { doc_date: currentDay },
-      { created_at: currentDay },
+      { doc_date: range },
+      { created_at: range },
     ],
   };
+}
+
+function getCurrentOndutyDateWhere(now = new Date()) {
+  return buildOnDutyDateWhere(getCurrentDayRange(now));
 }
 
 async function withOracleConnection(callback) {
@@ -165,6 +170,21 @@ export async function get__Onduty(req, res) {
   const hod = req.query?.hod;
   const id = req.query?.id;
   try {
+    let requestedDateWhere = null;
+    const requestedDate = String(req?.query?.date || '').trim();
+    if (requestedDate) {
+      try {
+        const { startOfDay, endExclusive } = getIstDateRange(requestedDate);
+        requestedDateWhere = buildOnDutyDateWhere({
+          gte: startOfDay,
+          lt: endExclusive,
+        });
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return res.status(400).json({ status: 0, message: 'Date must be a valid YYYY-MM-DD date.' });
+      }
+    }
+
     const requesterId = String(req?.headers?.idcard || '').trim();
     const requester = hod && requesterId
       ? await prisma_Connector.user.findFirst({
@@ -183,6 +203,10 @@ export async function get__Onduty(req, res) {
       where = { comp_code: COMPCODE, create: 1 };
     } else {
       where = { comp_code: COMPCODE, OR: [{ hod }, { hr: hod }], create: 1 };
+    }
+
+    if (requestedDateWhere) {
+      where = { AND: [where, requestedDateWhere] };
     }
 
     const result = await prisma_Connector.on_duty.findMany({
@@ -244,7 +268,7 @@ export async function get__vechilekm(req, res) {
 
 export async function get__Vechile(req, res) {
   const COMPCODE = String(req?.headers?.compcode).toUpperCase();
-  const currentIstDate = getCurrentIstDateString();
+  const currentIstDate = getCurrentIstDateRange().date;
   const where = req?.query?.where ? JSON.parse(req?.query?.where) : undefined;
   console.log("where", where);
 
@@ -1285,14 +1309,13 @@ export async function get_history_location(req, res) {
       return res.status(400).json({ status: 0, message: 'Date must use YYYY-MM-DD format.' });
     }
 
-    const archiveDate = date || getCurrentIstDateString();
-    let startOfDay;
-    let endExclusive;
+    let dateRange;
     try {
-      ({ startOfDay, endExclusive } = getIstDateRange(archiveDate));
+      dateRange = date ? getIstDateRange(date) : getCurrentIstDateRange();
     } catch {
       return res.status(400).json({ status: 0, message: 'The requested date is invalid.' });
     }
+    const { date: archiveDate, startOfDay, endExclusive } = dateRange;
 
     if (requestedUserId && !access.allowedUserIds.includes(requestedUserId)) {
       return res.status(403).json({ status: 0, message: 'You cannot view this employee history.' });
@@ -1308,7 +1331,6 @@ export async function get_history_location(req, res) {
       },
       select: { doc_date: true, created_at: true },
       orderBy: { created_at: 'desc' },
-      take: 60,
     })).map(normalizePrismaOnDuty);
     const availableDates = Array.from(new Set(
       tripDatesRows
@@ -1443,6 +1465,7 @@ export async function get_history_location(req, res) {
       },
       orderBy: { created_at: 'asc' },
     })).map(normalizePrismaOnDuty);
+    const punchLocations = buildOnDutyPunchLocations(ondutyTrips);
 
     for (const trip of ondutyTrips) {
       const docId = trip.docId;
@@ -1505,15 +1528,21 @@ export async function get_history_location(req, res) {
         data: [],
         meta: [],
         availableDates,
+        punchLocations,
         message: 'No location data found for this date.',
       });
     }
+
+    const historyAvailableDates = availableDates.includes(archiveDate)
+      ? availableDates
+      : [...availableDates, archiveDate];
 
     return res.json({
       status: 1,
       data: [serializeIstDateValues(groupedData)],
       meta: docIds.filter(Boolean),
-      availableDates,
+      availableDates: historyAvailableDates,
+      punchLocations,
       source: archiveLocationRecords.length > 0 ? 'file' : 'db',
     });
   } catch (err) {
@@ -1546,7 +1575,7 @@ export async function requestOndutyOut(req, res) {
     if (!outLocationData) {
       return res.status(400).json({
         status: 0,
-        message: 'Valid latitude and longitude are required to check out.',
+        message: 'A valid, fresh GPS fix is required. Please capture your location again to check out.',
       });
     }
 

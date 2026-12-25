@@ -9,7 +9,7 @@ import {
 import { logServiceError } from "../utils/logger.js";
 import { mapOracleRows } from "../utils/oracleRows.js";
 import {
-  getCurrentIstDateString,
+  getCurrentIstDateRange,
   getIstDateRange,
 } from "../utils/istDateRange.js";
 import { formatIstDateTime } from "../utils/istDateTime.js";
@@ -939,15 +939,15 @@ export async function getEmployeeIdsWithAtt(req, res) {
 
   try {
     const requestedDate = req?.query?.date ? String(req.query.date).substring(0, 10) : null;
-    let reqDate = getCurrentIstDateString();
+    let dateRange = getCurrentIstDateRange();
     if (requestedDate) {
       try {
-        getIstDateRange(requestedDate);
+        dateRange = getIstDateRange(requestedDate);
       } catch {
         return res.status(400).json({ status: 0, message: 'Date must be a valid YYYY-MM-DD date.' });
       }
-      reqDate = requestedDate;
     }
+    const reqDate = dateRange.date;
 
     const supervisorId = String(req?.headers?.idcard || req?.headers?.Idcard || '').trim();
     const COMPCODE = String(req?.headers?.compcode || '').toUpperCase();

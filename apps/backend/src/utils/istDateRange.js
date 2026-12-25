@@ -29,7 +29,12 @@ export function getIstDateRange(dateString) {
   const startOfDay = new Date(utcDate.getTime() - IST_OFFSET_MS);
   // Prisma DateTime stores instants, so IST calendar boundaries are represented as instants here.
   return {
+    date: dateString,
     startOfDay,
     endExclusive: new Date(startOfDay.getTime() + DAY_MS),
   };
+}
+
+export function getCurrentIstDateRange(now = new Date()) {
+  return getIstDateRange(getCurrentIstDateString(now));
 }

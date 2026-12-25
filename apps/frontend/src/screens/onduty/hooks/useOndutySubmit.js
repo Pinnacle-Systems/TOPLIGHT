@@ -31,7 +31,7 @@ import {
     recordNewRelicErrorEvent,
     setNewRelicUserContext,
 } from '../../../utils/NewRelicLogger';
-import { hasValidOndutyCoordinates } from '../utils/ondutyCoordinates';
+import { hasValidOndutyOutCoordinates } from '../utils/ondutyCoordinates';
 
 const ONDUTY_API = `${BASE_URL.replace(/\/$/, '')}/onduty/requestOnduty`;
 
@@ -47,6 +47,7 @@ export function useOndutySubmit({
     const isSubmittingRef = useRef(false);
     const attemptRef = useRef(null);
     const retryRef = useRef(null);
+    const handleSubmitOUTRef = useRef(null);
     const cancelLocationAttempt = useCallback(() => {
         const attempt = attemptRef.current;
         if (attempt && !attempt.sent) attempt.controller.abort();
@@ -382,7 +383,7 @@ export function useOndutySubmit({
                             text: 'Check Out Previous Session',
                             onPress: () => {
                                 if (activeDocId) {
-                                    handleSubmitOUT({ overrideDocId: activeDocId });
+                                    handleSubmitOUTRef.current?.({ overrideDocId: activeDocId });
                                 } else {
                                     Alert.alert('Error', 'Cannot find the old session ID.');
                                 }
@@ -449,12 +450,11 @@ export function useOndutySubmit({
             const coords = await fetchFreshOndutyLocation({
                 signal: attempt.controller.signal,
                 onStage,
-                allowZeroCoordinates: true,
             });
-            if (!hasValidOndutyCoordinates(coords?.latitude, coords?.longitude)) {
+            if (!hasValidOndutyOutCoordinates(coords?.latitude, coords?.longitude)) {
                 showMessage({
                     message: 'Location Required',
-                    description: 'Valid GPS latitude and longitude are required to check out.',
+                    description: 'GPS returned invalid coordinates. Please capture your location again to check out.',
                     type: 'danger',
                     duration: 4500,
                 });
@@ -468,6 +468,8 @@ export function useOndutySubmit({
                 to_onduty: toOnduty,
                 out_latitude : coords?.latitude,
                 out_longtiude : coords?.longitude,
+                location_accuracy: coords?.accuracy,
+                location_timestamp: coords?.timestamp,
                 out_location : coords.address,
                 out_address : coords.address
             }).unwrap();
@@ -508,6 +510,7 @@ export function useOndutySubmit({
             setSubmissionStage('');
         }
     }, [formState.isKmEntryEnabled, formState.end_km, requestOndutyOut, refreshAndReset, refetchFCMTokens, UserSelect, setIsSubmitting, setSubmissionStage]);
+    handleSubmitOUTRef.current = handleSubmitOUT;
 
     // ── Confirm Reached ────────────────────────────────────────────────────────
     const handleReached = useCallback(async ({ docId, vehicleNo, reachedKm } = {}) => {
