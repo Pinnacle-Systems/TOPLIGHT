@@ -12,15 +12,30 @@ export const ONDUTY_LOCATION_POLICY = Object.freeze({
     geocodeTimeoutMs: 15000,
     maxAccuracyMetres: 100,
     maxAgeMs: 60000,
+    maxFutureClockSkewMs: 10000,
 });
 export const PERMISSION_ERROR = 'Could not fetch location. Please provide permission to access location.';
 export const LOCATION_ERROR = 'Could not fetch location. Onduty is not saved.';
+export const LOCATION_ERROR_MESSAGES = Object.freeze({
+    LOCATION_TIMEOUT: 'Timed out waiting for a fresh GPS fix. Move to an open area or check GPS and retry. Onduty is not saved.',
+    LOCATION_BUSY: 'A location request is already running. Please wait a moment and retry. Onduty is not saved.',
+    LOCATION_INACCURATE: 'GPS signal is too weak (over 100m accuracy). Please retry. Onduty is not saved.',
+    LOCATION_CLOCK_SKEW: 'GPS timestamp is invalid or ahead of device clock. Check automatic date/time and retry. Onduty is not saved.',
+    LOCATION_STALE: 'GPS location is outdated. Please retry in an open area. Onduty is not saved.',
+    LOCATION_MODULE_MISSING: 'Location module is unavailable. Please rebuild or restart the app. Onduty is not saved.',
+    LOCATION_INVALID: LOCATION_ERROR,
+    LOCATION_ERROR: LOCATION_ERROR,
+});
 const native = NativeModules.LocationTracker;
 const COORDINATE_FALLBACK = /^near\s+([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))$/i;
 const COORDINATE_ROUNDING_TOLERANCE = 0.000051;
 
-export function locationFailure(kind = 'location') {
-    return Object.assign(new Error(kind === 'permission' || kind === 'blocked' ? PERMISSION_ERROR : LOCATION_ERROR), { kind });
+export function locationFailure(kind = 'location', code) {
+    const isPermission = kind === 'permission' || kind === 'blocked';
+    const message = isPermission
+        ? PERMISSION_ERROR
+        : (LOCATION_ERROR_MESSAGES[code] || LOCATION_ERROR);
+    return Object.assign(new Error(message), { kind, ...(code ? { code } : {}) });
 }
 
 export function validAddress(value, fix) {
@@ -42,13 +57,27 @@ function coordinateFallbackAddress(fix) {
     return `Near ${fix.latitude.toFixed(4)}, ${fix.longitude.toFixed(4)}`;
 }
 
-export function validateOndutyFix(fix, now = Date.now(), allowZeroCoordinates = false) {
+export function getOndutyFixFailureCode(fix, now = Date.now(), allowZeroCoordinates = false) {
     const { latitude, longitude, accuracy, timestamp } = fix || {};
-    return [latitude, longitude, accuracy, timestamp].every(Number.isFinite) &&
-        Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 &&
-        (allowZeroCoordinates || !(latitude === 0 && longitude === 0)) && accuracy >= 0 &&
-        accuracy <= ONDUTY_LOCATION_POLICY.maxAccuracyMetres &&
-        timestamp > 0 && timestamp <= now && now - timestamp <= ONDUTY_LOCATION_POLICY.maxAgeMs;
+    if (![latitude, longitude, accuracy, timestamp].every(Number.isFinite) ||
+        Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
+        (!allowZeroCoordinates && latitude === 0 && longitude === 0)) {
+        return 'LOCATION_INVALID';
+    }
+    if (accuracy < 0 || accuracy > ONDUTY_LOCATION_POLICY.maxAccuracyMetres) {
+        return 'LOCATION_INACCURATE';
+    }
+    if (timestamp <= 0 || timestamp > now + ONDUTY_LOCATION_POLICY.maxFutureClockSkewMs) {
+        return 'LOCATION_CLOCK_SKEW';
+    }
+    if (now - timestamp > ONDUTY_LOCATION_POLICY.maxAgeMs) {
+        return 'LOCATION_STALE';
+    }
+    return null;
+}
+
+export function validateOndutyFix(fix, now = Date.now(), allowZeroCoordinates = false) {
+    return getOndutyFixFailureCode(fix, now, allowZeroCoordinates) === null;
 }
 
 function ensureActive(signal) {
@@ -107,7 +136,7 @@ function bounded(promise, ms, signal, cancel = () => {}) {
         signal.addEventListener('abort', onAbort);
         timer = setTimeout(() => {
             try { cancel(); } catch {}
-            finish(reject, locationFailure());
+            finish(reject, locationFailure('location', 'LOCATION_TIMEOUT'));
         }, ms);
         Promise.resolve(promise).then(value => finish(resolve, value), error => finish(reject, error));
         if (signal.aborted) onAbort();
@@ -128,9 +157,8 @@ export async function fetchFreshOndutyLocation({ signal, onStage, allowZeroCoord
         // Retain the request's BLOCKED result when no permission was granted.
         const actual = await checkForegroundLocationPermission();
         ensureActive(signal);
-        if (actual.precise || actual.level === LOCATION_PERMISSION_LEVEL.APPROXIMATE) {
-            permission = actual;
-        } else if (permission.precise || permission.level === LOCATION_PERMISSION_LEVEL.APPROXIMATE) {
+        if (actual.precise || actual.level === LOCATION_PERMISSION_LEVEL.APPROXIMATE ||
+            permission.precise || permission.level === LOCATION_PERMISSION_LEVEL.APPROXIMATE) {
             permission = actual;
         }
     }
@@ -144,7 +172,7 @@ export async function fetchFreshOndutyLocation({ signal, onStage, allowZeroCoord
     ensureActive(signal);
     if (enabled === false) throw locationFailure('gps-disabled');
     if (!native?.requestFreshOndutyLocation || !native?.cancelFreshOndutyLocation || !native?.getAddressFromCoords) {
-        throw locationFailure();
+        throw locationFailure('location', 'LOCATION_MODULE_MISSING');
     }
 
     onStage('Fetching location...');
@@ -161,7 +189,8 @@ export async function fetchFreshOndutyLocation({ signal, onStage, allowZeroCoord
         throw error;
     }
     ensureActive(signal);
-    if (!validateOndutyFix(fix, Date.now(), allowZeroCoordinates)) throw locationFailure();
+    const fixErrorCode = getOndutyFixFailureCode(fix, Date.now(), allowZeroCoordinates);
+    if (fixErrorCode) throw locationFailure('location', fixErrorCode);
     onStage('Resolving address...');
     let address;
     try {
@@ -172,7 +201,8 @@ export async function fetchFreshOndutyLocation({ signal, onStage, allowZeroCoord
     }
     ensureActive(signal);
     if (!validAddress(address, fix)) address = coordinateFallbackAddress(fix);
-    if (!validateOndutyFix(fix, Date.now(), allowZeroCoordinates)) throw locationFailure();
+    const postGeocodeErrorCode = getOndutyFixFailureCode(fix, Date.now(), allowZeroCoordinates);
+    if (postGeocodeErrorCode) throw locationFailure('location', postGeocodeErrorCode);
     const latestPermission = await checkForegroundLocationPermission();
     ensureActive(signal);
     if (!latestPermission.precise) throw locationFailure('permission');

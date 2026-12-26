@@ -21,7 +21,7 @@ import {
     useGet__VechileQuery,
 } from '../../../store/api/OndutyApi';
 import { openDeviceLocationSettings } from '../../../components/Utils/CustomLocation';
-import { fetchFreshOndutyLocation, validateOndutyFix, locationFailure, LOCATION_ERROR, PERMISSION_ERROR } from '../../../components/Utils/OndutyLiveLocation';
+import { fetchFreshOndutyLocation, getOndutyFixFailureCode, locationFailure, LOCATION_ERROR, LOCATION_ERROR_MESSAGES, PERMISSION_ERROR } from '../../../components/Utils/OndutyLiveLocation';
 import { _FCM_SENDER } from '../../../components/Utils/FCM';
 import socket from '../../../utils/Socket';
 import { formatUserFriendlyError } from '../../../utils/userFriendlyError';
@@ -86,8 +86,11 @@ export function useOndutySubmit({
             buttons.push({ text: 'Turn On Location', onPress: () => openDeviceLocationSettings() });
         }
         buttons.push({ text: 'Retry', onPress: () => retryRef.current?.(photoUri) });
+        const failureMessage = permission
+            ? PERMISSION_ERROR
+            : (LOCATION_ERROR_MESSAGES[error?.code] || LOCATION_ERROR);
         Alert.alert(permission ? 'Location Permission Required' : 'Location Required',
-            permission ? PERMISSION_ERROR : LOCATION_ERROR, buttons, { cancelable: true });
+            failureMessage, buttons, { cancelable: true });
     }, [navigation]);
 
     const UserSelect = useSelector(st => st?.UserDetails);
@@ -181,7 +184,7 @@ export function useOndutySubmit({
         isSubmittingRef.current = true;
         setIsSubmitting(true);
         setUploadProgress(0);
-        const attempt = { controller: new AbortController(), stage: '', sent: false };
+        const attempt = { controller: new AbortController(), stage: '', sent: false, saved: false };
         attemptRef.current = attempt;
         const onStage = stage => {
             attempt.stage = stage;
@@ -255,9 +258,12 @@ export function useOndutySubmit({
                 return;
             }
             ensureAttempt();
-            if (!validateOndutyFix(coords)) {
-                showLocationFailure(locationFailure(), compressedPhotoUri);
-                return;
+            {
+                const fixErrorCode = getOndutyFixFailureCode(coords);
+                if (fixErrorCode) {
+                    showLocationFailure(locationFailure('location', fixErrorCode), compressedPhotoUri);
+                    return;
+                }
             }
             const formData = new FormData();
 
@@ -300,15 +306,18 @@ export function useOndutySubmit({
             });
 
             ensureAttempt();
-            if (!validateOndutyFix(coords)) {
-                showLocationFailure(locationFailure(), compressedPhotoUri);
-                return;
+            {
+                const fixErrorCode = getOndutyFixFailureCode(coords);
+                if (fixErrorCode) {
+                    showLocationFailure(locationFailure('location', fixErrorCode), compressedPhotoUri);
+                    return;
+                }
             }
             onStage('Saving Onduty...');
             setUploadProgress(30);
             attempt.sent = true;
             const saveController = new AbortController();
-            const saveTimeout = setTimeout(() => saveController.abort(), 60000);
+            const saveTimeout = setTimeout(() => saveController.abort(), 90000);
             let data;
             try {
                 const response = await fetch(ONDUTY_API, {
@@ -321,14 +330,23 @@ export function useOndutySubmit({
                     signal: saveController.signal,
                 });
                 setUploadProgress(70);
-                data = await response.json();
-                if (response.status >= 500) throw new Error(data?.message || 'Server error');
+                const rawText = await response.text();
+                try {
+                    data = rawText ? JSON.parse(rawText) : {};
+                } catch {
+                    if (!response.ok) {
+                        throw new Error(`Server error (HTTP ${response.status}).`);
+                    }
+                    throw new Error('Server returned an invalid response.');
+                }
+                if (response.status >= 500) throw new Error(data?.message || `Server error (HTTP ${response.status}).`);
             } finally {
                 clearTimeout(saveTimeout);
             }
             setUploadProgress(90);
 
             if (data?.status === 1) {
+                attempt.saved = true;
                 showMessage({ message: 'OnDuty Started ✓', description: 'Your trip has been recorded.', type: 'success' });
 
                 const employeeName = UserSelect?.EMPNAME || UserSelect?.userName || 'Employee';
@@ -399,9 +417,18 @@ export function useOndutySubmit({
         } catch (e) {
             if (e?.kind === 'cancelled' || attempt.controller.signal.aborted) return;
             recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN', e);
+            if (attempt.saved) {
+                // Save already succeeded on the server; do not report status as uncertain.
+                return;
+            }
+            const isTimeout = e?.name === 'AbortError' || /abort|timeout/i.test(e?.message || '');
+            const friendlyError = isTimeout
+                ? 'Request timed out while saving OnDuty. Please check your connection and try again.'
+                : formatUserFriendlyError(e, 'Submission failed. Please check your connection and try again.');
+
             if (attempt.sent) {
-                // An HTTP failure does not prove the server failed to save. Reconcile
-                // before offering another punch; every subsequent punch also checks getIn.
+                // An HTTP/network failure does not prove the server failed to save. Reconcile
+                // via getIn before reporting failure so users avoid duplicate submissions.
                 const current = await refetchIn().catch(error => {
                     recordNewRelicErrorEvent('useOndutySubmit.handleSubmitIN.reconcileActiveSession', error);
                     return null;
@@ -410,12 +437,19 @@ export function useOndutySubmit({
                     Alert.alert('Active OnDuty Found', 'Your active session is being loaded. Verify its status before submitting again.');
                     return;
                 }
-                Alert.alert('OnDuty status uncertain', current?.data?.status === 1
-                    ? 'No active OnDuty was returned. Check the status before submitting again.'
-                    : 'Unable to verify the OnDuty save. Check your connection and active session before retrying.');
+                if (current?.data?.status === 1) {
+                    Alert.alert(
+                        'Submission Failed',
+                        `${friendlyError}\n\nNo active OnDuty session was saved.`,
+                    );
+                    return;
+                }
+                Alert.alert(
+                    'OnDuty status uncertain',
+                    `Unable to verify the OnDuty save. Check your connection and active session before retrying.\n\n(${friendlyError})`,
+                );
             } else {
-                const friendly = formatUserFriendlyError(e, 'Submission failed. Please check network connection and try again.');
-                showMessage({ message: 'Submission Failed', description: friendly, type: 'danger', duration: 4500 });
+                showMessage({ message: 'Submission Failed', description: friendlyError, type: 'danger', duration: 4500 });
             }
         } finally {
             if (attemptRef.current === attempt) attemptRef.current = null;
@@ -437,7 +471,7 @@ export function useOndutySubmit({
         if (isSubmittingRef.current) return;
         isSubmittingRef.current = true;
         setIsSubmitting(true);
-        const attempt = { controller: new AbortController(), stage: '', sent: false };
+        const attempt = { controller: new AbortController(), stage: '', sent: false, saved: false };
         attemptRef.current = attempt;
         const onStage = stage => {
             attempt.stage = stage;
